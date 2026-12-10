@@ -87,14 +87,26 @@ export async function startWorkSession(
     throw new ForbiddenError('You are not authorized to start work on an incident that is not assigned to you.');
   }
 
-  // Idempotent Check: If an active/paused session already exists for this incident, return it immediately
+  // Scope active/paused check to this specific worker so reassignment starts a clean session
+  const workerObjectId = new Types.ObjectId(workerIdStr);
   const existingActive = await WorkSession.findOne({
     incidentId: incident._id,
+    workerId: workerObjectId,
     sessionStatus: { $in: ['active', 'paused'] },
   });
   if (existingActive) {
     return existingActive;
   }
+
+  // Close out any stale active/paused session belonging to a previously assigned worker
+  await WorkSession.updateMany(
+    {
+      incidentId: incident._id,
+      workerId: { $ne: workerObjectId },
+      sessionStatus: { $in: ['active', 'paused'] },
+    },
+    { $set: { sessionStatus: 'abandoned', completedAt: new Date() } },
+  ).catch(() => undefined);
 
   const now = new Date();
   const workSessionId = `WS-${new Date().getFullYear()}-${nanoid(8).toUpperCase()}`;
@@ -364,12 +376,31 @@ export async function completeWorkSession(
     });
     await incident.save();
 
-    // If Assignment exists, transition to evidence_submitted / verification
-    if (session.assignmentId) {
-      await Assignment.findByIdAndUpdate(session.assignmentId, {
-        status: 'evidence_submitted',
-        completedAt: now,
+    // Sync Assignment to COMPLETION_SUBMITTED / verification cleanly
+    const assignmentQuery = session.assignmentId
+      ? { _id: session.assignmentId }
+      : { incidentId: incident._id, assignedTo: new Types.ObjectId(workerIdStr) };
+    const linkedAssignment = await Assignment.findOne(assignmentQuery).sort({ createdAt: -1 });
+    if (linkedAssignment) {
+      linkedAssignment.status = 'verification';
+      linkedAssignment.jobStatus = 'COMPLETION_SUBMITTED';
+      linkedAssignment.completedAt = now;
+      linkedAssignment.completionSubmission = {
+        workSummary: data.completionSummary.trim(),
+        workPerformed: data.completionSummary.trim(),
+        materialsUsed: data.materialsUsed ? data.materialsUsed.split(',').map((s) => s.trim()).filter(Boolean) : [],
+        remarks: data.inspectionNotes,
+        submittedAt: now,
+        submittedBy: new Types.ObjectId(workerIdStr),
+        reviewStatus: 'PENDING',
+      };
+      linkedAssignment.timeline.push({
+        status: 'verification',
+        timestamp: now,
+        performedBy: new Types.ObjectId(workerIdStr),
+        notes: 'Completion evidence submitted for manager review',
       });
+      await linkedAssignment.save();
     }
 
     // Append to Chained Incident Event Log
@@ -386,13 +417,14 @@ export async function completeWorkSession(
       correlationId: session.workSessionId,
     });
 
-    // Notify Department Manager & Officers that verification is pending
+    // Notify Tenant/Department Managers & Officers cleanly (strictly scoped by organizationId!)
     const staffQuery: any = {
-      role: { $in: ['manager', 'officer', 'system_admin'] },
+      organizationId: incident.organizationId,
+      role: { $in: ['manager', 'officer', 'tenant_admin', 'system_admin'] },
       isActive: true,
     };
     if (incident.departmentId) {
-      staffQuery.$or = [{ departmentId: incident.departmentId }, { role: 'system_admin' }];
+      staffQuery.$or = [{ departmentId: incident.departmentId }, { role: { $in: ['tenant_admin', 'system_admin'] } }];
     }
     const reviewers = await User.find(staffQuery).select('_id email role');
     for (const reviewer of reviewers) {

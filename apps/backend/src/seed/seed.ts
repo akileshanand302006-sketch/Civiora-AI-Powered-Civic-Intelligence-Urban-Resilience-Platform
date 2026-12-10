@@ -58,11 +58,11 @@ const DEMO_ORG = {
 };
 
 const DEPARTMENTS = [
-  { name: 'Roads & Infrastructure', code: 'ROAD', categories: ['pothole', 'road_damage', 'sidewalk_hazard'] },
-  { name: 'Water & Storm Drainage', code: 'WATER', categories: ['flooding', 'drainage_overflow', 'water_pipe_burst'] },
-  { name: 'Electrical & Power Grid', code: 'ELEC', categories: ['broken_streetlight', 'fallen_powerline', 'transformer_spark'] },
-  { name: 'Emergency Disaster Dispatch', code: 'EMERG', categories: ['emergency', 'fire_hazard', 'gas_leak', 'building_collapse'] },
-  { name: 'Sanitation & Environment', code: 'SANIT', categories: ['garbage_accumulation', 'illegal_dumping', 'hazardous_waste'] },
+  { name: 'Roads & Infrastructure', code: 'ROAD', categories: ['pothole', 'road_damage', 'damaged_sidewalk'] },
+  { name: 'Water & Storm Drainage', code: 'WATER', categories: ['flooding', 'drainage_blockage', 'water_leakage'] },
+  { name: 'Electrical & Power Grid', code: 'ELEC', categories: ['broken_streetlight', 'exposed_electrical_hazard', 'transformer_spark', 'transformer_hazard', 'power_outage'] },
+  { name: 'Emergency Disaster Dispatch', code: 'EMERG', categories: ['fallen_tree', 'traffic_hazard', 'damaged_traffic_signal', 'structural_damage', 'road_collapse'] },
+  { name: 'Sanitation & Environment', code: 'SANIT', categories: ['garbage_accumulation', 'illegal_dumping'] },
 ];
 
 interface DemoUser {
@@ -628,6 +628,8 @@ export async function ensureConfiguredRoleAccounts(): Promise<void> {
       parallelism: 4,
     });
 
+    const roadDept = await Department.findOne({ organizationId: org._id, code: 'ROAD' });
+
     const targetUsers: DemoUser[] = [
       { email: 'akileshanand302006@gmail.com', firstName: 'Akilesh', lastName: 'Anand', role: 'system_admin' },
       { email: 'doctordoom3056@gmail.com', firstName: 'Doctor', lastName: 'Doom', role: 'manager', deptCode: 'ROAD' },
@@ -635,6 +637,7 @@ export async function ensureConfiguredRoleAccounts(): Promise<void> {
     ];
 
     for (const tu of targetUsers) {
+      const deptObjId = tu.deptCode && roadDept ? roadDept._id : undefined;
       await User.findOneAndUpdate(
         { email: tu.email },
         {
@@ -648,6 +651,9 @@ export async function ensureConfiguredRoleAccounts(): Promise<void> {
             },
             role: tu.role,
             permissions: ROLE_PERMISSIONS[tu.role] || [],
+            ...(deptObjId ? { departmentId: deptObjId } : {}),
+            ...(tu.role === 'field_worker' ? { skills: ['pothole', 'road_damage', 'damaged_sidewalk'], availabilityStatus: 'available', serviceAreas: ['Central', 'North', 'Coimbatore'] } : {}),
+            accountStatus: 'active',
             trust: {
               score: 95,
               verifiedReports: 20,
@@ -663,6 +669,7 @@ export async function ensureConfiguredRoleAccounts(): Promise<void> {
             },
             isActive: true,
           },
+          ...(deptObjId ? { $set: { departmentId: deptObjId } } : {}),
         },
         { upsert: true }
       );

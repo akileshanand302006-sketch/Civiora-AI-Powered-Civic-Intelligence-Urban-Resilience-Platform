@@ -21,7 +21,7 @@
     "clean": "turbo run clean",
     "dev:backend": "npm run dev --workspace=apps/backend",
     "dev:web": "npm run dev --workspace=apps/web",
-    "dev:ai": "cd apps/ai-service && python -m uvicorn app.main:app --reload --port 8000",
+    "dev:ai": "node scripts/startAiService.js",
     "build:backend": "npm run build --workspace=apps/backend",
     "build:web": "npm run build --workspace=apps/web",
     "seed": "npm run seed --workspace=apps/backend",

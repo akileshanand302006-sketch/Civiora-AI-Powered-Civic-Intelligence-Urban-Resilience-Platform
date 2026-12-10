@@ -6,6 +6,7 @@
 
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { GlassSurface } from '../design-system/components';
 
 export const PublicFooter: React.FC = () => {
   const currentYear = new Date().getFullYear();
@@ -13,16 +14,20 @@ export const PublicFooter: React.FC = () => {
   return (
     <footer
       id="civiora-global-footer"
-      className="position-relative mt-auto border-top"
-      style={{
-        zIndex: 10,
-        backgroundColor: 'rgba(5, 10, 22, 0.82)',
-        backdropFilter: 'blur(28px) saturate(190%)',
-        WebkitBackdropFilter: 'blur(28px) saturate(190%)',
-        borderColor: 'rgba(159, 201, 255, 0.14)',
-        boxShadow: '0 -20px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
-      }}
+      className="position-relative mt-auto"
+      style={{ zIndex: 10 }}
     >
+      <GlassSurface
+        tier="ultra"
+        depth="3d"
+        className="w-100"
+        style={{
+          background: 'linear-gradient(180deg, rgba(13, 35, 92, 0.56) 0%, rgba(6, 15, 48, 0.84) 100%)',
+          border: 'none',
+          borderRadius: '28px 28px 0 0',
+          boxShadow: '0 -20px 44px rgba(3, 8, 28, 0.56)',
+        }}
+      >
       {/* Subtle Top Ambient Glow Accent */}
       <div
         className="position-absolute top-0 start-50 translate-middle-x pointer-events-none"
@@ -30,7 +35,7 @@ export const PublicFooter: React.FC = () => {
           width: '60%',
           height: '1px',
           background:
-            'radial-gradient(ellipse at center, rgba(159, 201, 255, 0.45) 0%, rgba(82, 127, 199, 0) 70%)',
+            'radial-gradient(ellipse at center, rgba(125, 178, 255, 0.55) 0%, rgba(59, 130, 246, 0) 70%)',
           filter: 'blur(1px)',
         }}
         aria-hidden="true"
@@ -50,8 +55,8 @@ export const PublicFooter: React.FC = () => {
                   width: '34px',
                   height: '34px',
                   borderRadius: '50%',
-                  background: 'radial-gradient(circle at 35% 35%, #9FC9FF 0%, #527FC7 60%, #050A14 100%)',
-                  boxShadow: '0 0 16px rgba(159, 201, 255, 0.5), inset 0 1px 2px rgba(255, 255, 255, 0.6)',
+                  background: 'radial-gradient(circle at 35% 35%, #7DB2FF 0%, #3B82F6 55%, #091747 100%)',
+                  boxShadow: '0 0 16px rgba(59, 130, 246, 0.55), inset 0 1px 2px rgba(230, 240, 255, 0.6)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -62,8 +67,8 @@ export const PublicFooter: React.FC = () => {
                     width: '6px',
                     height: '6px',
                     borderRadius: '50%',
-                    backgroundColor: '#FFFFFF',
-                    boxShadow: '0 0 8px #9FC9FF',
+                    backgroundColor: '#E6F0FF',
+                    boxShadow: '0 0 8px #7DB2FF',
                   }}
                   className="animate-pulse-glow"
                 />
@@ -80,9 +85,9 @@ export const PublicFooter: React.FC = () => {
                   className="badge rounded-pill text-uppercase"
                   style={{
                     fontSize: '0.62rem',
-                    background: 'rgba(82, 127, 199, 0.22)',
-                    color: '#9FC9FF',
-                    border: '1px solid rgba(159, 201, 255, 0.35)',
+                    background: 'rgba(23, 70, 162, 0.45)',
+                    color: '#E6F0FF',
+                    border: '1px solid rgba(125, 178, 255, 0.42)',
                     padding: '2px 7px',
                   }}
                 >
@@ -355,9 +360,13 @@ export const PublicFooter: React.FC = () => {
             </div>
 
             {/* Operational Telemetry Pulse */}
-            <div
-              className="px-3 py-2 rounded-pill d-flex align-items-center justify-content-between"
+            <GlassSurface
+              tier="soft"
+              depth="subtle"
+              glow
+              className="px-3 py-2 d-flex align-items-center justify-content-between"
               style={{
+                borderRadius: '999px',
                 background: 'rgba(16, 33, 58, 0.65)',
                 border: '1px solid rgba(82, 127, 199, 0.3)',
               }}
@@ -377,8 +386,8 @@ export const PublicFooter: React.FC = () => {
                   Municipal Mesh Operational
                 </span>
               </div>
-              <span style={{ fontSize: '0.7rem', color: '#9FC9FF' }}>99.98% SLA</span>
-            </div>
+              <span style={{ fontSize: '0.7rem', color: '#18D5F5' }}>Live Service Mesh</span>
+            </GlassSurface>
           </div>
         </div>
 
@@ -403,6 +412,7 @@ export const PublicFooter: React.FC = () => {
           </div>
         </div>
       </div>
+      </GlassSurface>
     </footer>
   );
 };

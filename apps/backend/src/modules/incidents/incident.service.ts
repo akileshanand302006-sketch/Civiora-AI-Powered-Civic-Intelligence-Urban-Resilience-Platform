@@ -8,6 +8,7 @@
 import { Types } from 'mongoose';
 import { Incident, type IIncident } from './incident.model.js';
 import { User } from '../users/user.model.js';
+import { Department } from '../organizations/department.model.js';
 import { Notification } from '../notifications/notification.model.js';
 import {
   INCIDENT_STATUSES,
@@ -48,6 +49,14 @@ export interface CreateIncidentDTO {
     coordinates: [number, number]; // [lng, lat]
     address: string;
   };
+  locationMetadata?: {
+    source?: 'device' | 'cached' | 'ip' | 'manual';
+    accuracyMeters?: number;
+    capturedAt?: string;
+    manuallyAdjusted?: boolean;
+    confirmedByCitizen?: boolean;
+    deviceCoordinates?: [number, number];
+  };
   evidenceIds?: string[];
   reportingMode?: 'standard' | 'emergency' | 'voice' | 'quick';
   ai?: {
@@ -73,6 +82,7 @@ export interface CreateIncidentDTO {
     modelVersion?: string;
   };
   aiInferenceId?: string;
+  aiPredictionId?: string;
   severityScore?: number;
 }
 
@@ -172,30 +182,153 @@ export async function createIncident(
     throw new BadRequestError('Latitude must be between -90 and 90, Longitude between -180 and 180');
   }
 
+  if (Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) {
+    throw new BadRequestError('Valid non-zero incident coordinates are required');
+  }
+
+  const rawLocMeta = data.locationMetadata;
+  const metaSource = rawLocMeta?.source || 'manual';
+  const metaAcc =
+    typeof rawLocMeta?.accuracyMeters === 'number' &&
+    Number.isFinite(rawLocMeta.accuracyMeters) &&
+    rawLocMeta.accuracyMeters >= 0
+      ? Math.round(rawLocMeta.accuracyMeters)
+      : undefined;
+
+  if (metaSource === 'ip' && rawLocMeta?.confirmedByCitizen !== true && !rawLocMeta?.manuallyAdjusted) {
+    throw new BadRequestError(
+      'Approximate IP fallback coordinates must be explicitly adjusted or confirmed on map before submitting.',
+    );
+  }
+
+  let validatedDeviceLocation: { type: 'Point'; coordinates: [number, number] } | undefined;
+  if (rawLocMeta?.deviceCoordinates && rawLocMeta.deviceCoordinates.length === 2) {
+    const [dLng, dLat] = rawLocMeta.deviceCoordinates;
+    if (
+      Number.isFinite(dLng) &&
+      Number.isFinite(dLat) &&
+      dLat >= -90 &&
+      dLat <= 90 &&
+      dLng >= -180 &&
+      dLng <= 180 &&
+      !(Math.abs(dLat) < 1e-6 && Math.abs(dLng) < 1e-6)
+    ) {
+      validatedDeviceLocation = { type: 'Point', coordinates: [dLng, dLat] };
+    }
+  }
+
+  const resolvedPrecisionLevel: 'exact' | 'approximate' | 'zone' =
+    metaSource === 'ip'
+      ? 'approximate'
+      : metaAcc !== undefined && metaAcc > 50 && !rawLocMeta?.manuallyAdjusted
+        ? 'approximate'
+        : 'exact';
+
   const incidentNumber = generateIncidentNumber();
   const publicCoords = fuzzCoordinates(lng, lat);
   const isEmergency = data.isEmergency ?? (data.reportingMode === 'emergency');
   const priority = data.priority || (isEmergency ? INCIDENT_PRIORITIES.CRITICAL : INCIDENT_PRIORITIES.MEDIUM);
   const initialRisk = computePreliminaryRisk(priority, isEmergency);
 
-  // Calibrate risk score if AI Severity Engine score is provided
+  const canonicalCategory = mapAiCategoryToCanonical(data.category);
+
+  // Auto-route issue to responsible department by category (preferring earliest canonical dept)
+  let routedDepartmentId: Types.ObjectId | undefined;
+  if (Types.ObjectId.isValid(organizationId) && Department.db?.readyState === 1) {
+    try {
+      const matchedDept = await Department.findOne({
+        organizationId: new Types.ObjectId(organizationId),
+        categories: canonicalCategory,
+        isActive: true,
+      })
+        .sort({ createdAt: 1 })
+        .select('_id')
+        .lean();
+      if (matchedDept?._id) {
+        routedDepartmentId = matchedDept._id as Types.ObjectId;
+      }
+    } catch {
+      // keep unrouted if dept lookup unavailable
+    }
+  }
+
+  // Server-side validation of AI prediction metadata: never trust client-supplied category or confidence
+  const predictionLookupId = data.aiPredictionId || data.aiInferenceId;
+  let authoritativeMeta: any = null;
+  if (predictionLookupId && Types.ObjectId.isValid(predictionLookupId)) {
+    try {
+      const { AIPredictionMetadata } = await import('../ai/aiPredictionMetadata.model.js');
+      const foundMeta = await AIPredictionMetadata.findById(predictionLookupId);
+      if (
+        foundMeta &&
+        (!foundMeta.organizationId || foundMeta.organizationId.toString() === organizationId)
+      ) {
+        authoritativeMeta = foundMeta;
+      }
+    } catch (metaErr) {
+      logger.warn({ err: metaErr }, 'Could not load authoritative AIPredictionMetadata');
+    }
+  }
+
   let finalRiskScore = initialRisk.score;
   let finalRiskLevel = initialRisk.level;
   const riskFactors = [...initialRisk.factors];
 
-  if (typeof data.severityScore === 'number' && !isNaN(data.severityScore)) {
-    finalRiskScore = Math.max(initialRisk.score, Math.round(data.severityScore));
+  if (authoritativeMeta && authoritativeMeta.confidenceTier !== 'unavailable' && authoritativeMeta.confidence > 0) {
+    const serverAiScore = Math.round(authoritativeMeta.confidence * 100);
+    finalRiskScore = Math.max(initialRisk.score, serverAiScore);
     finalRiskLevel =
       finalRiskScore >= 80 ? 'critical' : finalRiskScore >= 60 ? 'high' : finalRiskScore >= 35 ? 'medium' : 'low';
     riskFactors.push({
-      factor: 'ai_vision_severity',
+      factor: 'ai_vision_verified',
       weight: 0.4,
-      explanation: `Calibrated AI visual hazard severity score: ${data.severityScore}/100`,
+      explanation: `Server-verified AI prediction (${authoritativeMeta.suggestedBackendCategory}, ${serverAiScore}% confidence)`,
     });
   }
 
-  const canonicalCategory = mapAiCategoryToCanonical(data.category);
-  const canonicalAiCategory = mapAiCategoryToCanonical(data.ai?.category || data.category);
+  const authoritativeAiBlock = authoritativeMeta
+    ? {
+        category: mapAiCategoryToCanonical(authoritativeMeta.suggestedBackendCategory),
+        confidence: authoritativeMeta.confidence,
+        severity:
+          authoritativeMeta.confidence >= 0.75
+            ? 'high'
+            : authoritativeMeta.confidence >= 0.4
+            ? 'medium'
+            : 'low',
+        detectedObjects: (authoritativeMeta.predictions || []).map((p: any) => p.className),
+        boundingBoxes: (authoritativeMeta.predictions || []).map((p: any) => ({
+          x: p.bboxNormalized?.[0] ?? 0,
+          y: p.bboxNormalized?.[1] ?? 0,
+          w: Math.max(0.01, (p.bboxNormalized?.[2] ?? 1) - (p.bboxNormalized?.[0] ?? 0)),
+          h: Math.max(0.01, (p.bboxNormalized?.[3] ?? 1) - (p.bboxNormalized?.[1] ?? 0)),
+          label: p.className,
+        })),
+        nlpExtraction: {
+          category: canonicalCategory,
+          issue: data.title,
+          severity: priority,
+          impact: isEmergency ? 'Immediate danger to safety' : 'Municipal inconvenience',
+          potentialRisk: finalRiskLevel,
+        },
+        processedAt: authoritativeMeta.createdAt || new Date(),
+        modelVersion: authoritativeMeta.modelVersion,
+      }
+    : {
+        category: 'other',
+        confidence: 0,
+        severity: priority,
+        detectedObjects: [],
+        nlpExtraction: {
+          category: canonicalCategory,
+          issue: data.title,
+          severity: priority,
+          impact: isEmergency ? 'Immediate danger to safety' : 'Municipal inconvenience',
+          potentialRisk: finalRiskLevel,
+        },
+        processedAt: new Date(),
+        modelVersion: 'ai-review-pending',
+      };
 
   const incident = new Incident({
     organizationId: new Types.ObjectId(organizationId),
@@ -207,12 +340,25 @@ export async function createIncident(
     status: INCIDENT_STATUSES.REPORTED,
     priority,
     isEmergency,
+    ...(routedDepartmentId ? { departmentId: routedDepartmentId } : {}),
     location: {
       type: 'Point',
       coordinates: data.location.coordinates,
       address: data.location.address,
-      precisionLevel: 'exact',
+      precisionLevel: resolvedPrecisionLevel,
       publicCoordinates: publicCoords,
+    },
+    locationMetadata: {
+      source: metaSource,
+      accuracyMeters: metaAcc,
+      capturedAt:
+        rawLocMeta?.capturedAt && !isNaN(Date.parse(rawLocMeta.capturedAt))
+          ? new Date(rawLocMeta.capturedAt)
+          : new Date(),
+      confirmedAt: new Date(),
+      manuallyAdjusted: Boolean(rawLocMeta?.manuallyAdjusted),
+      confirmedByCitizen: rawLocMeta?.confirmedByCitizen ?? true,
+      ...(validatedDeviceLocation ? { deviceLocation: validatedDeviceLocation } : {}),
     },
     risk: {
       score: finalRiskScore,
@@ -220,22 +366,7 @@ export async function createIncident(
       factors: riskFactors,
       calculatedAt: new Date(),
     },
-    ai: {
-      category: canonicalAiCategory,
-      confidence: data.ai?.confidence,
-      severity: data.ai?.severity || priority,
-      detectedObjects: data.ai?.detectedObjects || [],
-      boundingBoxes: data.ai?.boundingBoxes,
-      nlpExtraction: data.ai?.nlpExtraction || {
-        category: canonicalCategory,
-        issue: data.title,
-        severity: priority,
-        impact: isEmergency ? 'Immediate danger to safety' : 'Municipal inconvenience',
-        potentialRisk: finalRiskLevel,
-      },
-      processedAt: data.ai?.processedAt ? new Date(data.ai.processedAt) : new Date(),
-      modelVersion: data.ai?.modelVersion || 'Civiora-Multimodal-Pipeline-v1.0',
-    },
+    ai: authoritativeAiBlock,
     cluster: {
       isMaster: true,
       linkedReports: [],
@@ -266,17 +397,75 @@ export async function createIncident(
 
   await incident.save();
 
-  // Link AIInference document in MongoDB Atlas if ID provided
+  // Link & update AIPredictionMetadata confirmation without overwriting original AI predictions
+  if (authoritativeMeta) {
+    try {
+      const { aiService } = await import('../ai/ai.service.js');
+      authoritativeMeta.reportId = incident._id;
+      authoritativeMeta.organizationId = new Types.ObjectId(organizationId);
+      authoritativeMeta.submittedBy = new Types.ObjectId(userId);
+      await authoritativeMeta.save();
+
+      await aiService.submitCategoryFeedback({
+        predictionId: authoritativeMeta.id,
+        reportId: incident.id,
+        organizationId,
+        actorId: userId,
+        confirmedCategory: canonicalCategory,
+        source: 'citizen',
+      });
+    } catch (linkErr) {
+      logger.warn({ err: linkErr }, 'Could not finalize AIPredictionMetadata confirmation');
+    }
+  } else {
+    // Ensure a separate ai_review_pending metadata document exists even if AI inference failed or was skipped
+    try {
+      const { AIPredictionMetadata } = await import('../ai/aiPredictionMetadata.model.js');
+      await AIPredictionMetadata.create({
+        reportId: incident._id,
+        organizationId: new Types.ObjectId(organizationId),
+        submittedBy: new Types.ObjectId(userId),
+        modelVersion: 'ai-review-pending',
+        predictions: [],
+        segmentationMasks: [],
+        suggestedCategory: 'unknown',
+        suggestedBackendCategory: 'other',
+        confidence: 0,
+        confidenceTier: 'unavailable',
+        reviewStatus: 'ai_review_pending',
+        userConfirmedCategory: canonicalCategory,
+        sourceImageRef: {
+          storageKey: 'no_image_or_ai_skipped',
+          provider: 'local_private',
+          sha256: 'none',
+          mimeType: 'application/octet-stream',
+          fileSize: 0,
+        },
+        inferenceTimeMs: 0,
+        reviewHistory: [
+          {
+            action: 'ai_fallback',
+            previousCategory: null,
+            newCategory: canonicalCategory,
+            source: 'citizen',
+            actorId: new Types.ObjectId(userId),
+            notes: 'Report submitted without completed AI inference; queued for manual review.',
+            timestamp: new Date(),
+          },
+        ],
+      });
+    } catch (fallbackErr) {
+      logger.warn({ err: fallbackErr }, 'Could not create ai_review_pending metadata record');
+    }
+  }
+
+  // Link legacy AIInference document in MongoDB Atlas if ID provided
   if (data.aiInferenceId) {
     try {
       const { AIInference } = await import('../ai/aiInference.model.js');
       await AIInference.findByIdAndUpdate(data.aiInferenceId, {
         incidentId: incident._id,
       });
-      logger.info(
-        { aiInferenceId: data.aiInferenceId, incidentId: incident._id },
-        'Linked AIInference record to newly created Incident in MongoDB Atlas'
-      );
     } catch (linkErr) {
       logger.warn({ err: linkErr }, 'Could not link AIInference to Incident');
     }
@@ -400,10 +589,11 @@ export async function getIncidents(
   }
 
   if (filters.search) {
+    const safeSearch = filters.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     query.$or = [
-      { title: { $regex: filters.search, $options: 'i' } },
-      { incidentNumber: { $regex: filters.search, $options: 'i' } },
-      { 'location.address': { $regex: filters.search, $options: 'i' } },
+      { title: { $regex: safeSearch, $options: 'i' } },
+      { incidentNumber: { $regex: safeSearch, $options: 'i' } },
+      { 'location.address': { $regex: safeSearch, $options: 'i' } },
     ];
   }
 
@@ -460,14 +650,19 @@ export async function getIncidents(
 
 // ── Get Incident Detail ──────────────────────────────────────
 
-export async function getIncidentById(id: string, _organizationId?: string): Promise<IIncident> {
+export async function getIncidentById(id: string, organizationId?: string): Promise<IIncident> {
   const query: Record<string, any> = Types.ObjectId.isValid(id)
     ? { _id: new Types.ObjectId(id) }
     : { incidentNumber: id };
 
+  if (organizationId && Types.ObjectId.isValid(organizationId)) {
+    query.organizationId = new Types.ObjectId(organizationId);
+  }
+
   const incident = await Incident.findOne(query)
     .populate('reportedBy', 'profile email role trust')
     .populate('assignedTo', 'profile email role')
+    .populate('departmentId', 'name code contactEmail')
     .populate('timeline.performedBy', 'profile role');
 
   if (!incident) {
@@ -510,12 +705,16 @@ export async function getNearbyIncidents(
 
 export async function updateIncidentStatus(
   id: string,
-  _organizationId: string,
+  organizationId: string,
   userId: string,
   newStatus: IncidentStatus,
   notes?: string,
 ): Promise<IIncident> {
-  const incident = await Incident.findById(id);
+  const filter: Record<string, any> = { _id: id };
+  if (organizationId && Types.ObjectId.isValid(organizationId)) {
+    filter.organizationId = new Types.ObjectId(organizationId);
+  }
+  const incident = await Incident.findOne(filter);
 
   if (!incident) {
     throw new NotFoundError('Incident');
@@ -582,12 +781,16 @@ export async function updateIncidentStatus(
 
 export async function assignIncident(
   id: string,
-  _organizationId: string,
+  organizationId: string,
   assignedByUserId: string,
   assigneeUserId: string,
   departmentId?: string,
 ): Promise<IIncident> {
-  const incident = await Incident.findById(id);
+  const filter: Record<string, any> = { _id: id };
+  if (organizationId && Types.ObjectId.isValid(organizationId)) {
+    filter.organizationId = new Types.ObjectId(organizationId);
+  }
+  const incident = await Incident.findOne(filter);
 
   if (!incident) {
     throw new NotFoundError('Incident');
@@ -615,6 +818,74 @@ export async function assignIncident(
   });
 
   await incident.save();
+
+  // Keep operational Assignment collection synchronized when legacy /incidents/:id/assign endpoint is invoked
+  try {
+    const { Assignment } = await import('../operations/assignment.model.js');
+    const { WorkerAvailability } = await import('../operations/workerAvailability.model.js');
+    const now = new Date();
+    const activeAssignment = await Assignment.findOne({
+      incidentId: incident._id,
+      jobStatus: { $in: ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'PAUSED', 'BLOCKED', 'COMPLETION_SUBMITTED', 'REWORK_REQUIRED'] },
+    });
+
+    if (activeAssignment) {
+      const prevWorker = activeAssignment.assignedTo;
+      activeAssignment.assignedTo = new Types.ObjectId(assigneeUserId);
+      activeAssignment.assignedBy = new Types.ObjectId(assignedByUserId);
+      if (incident.departmentId) activeAssignment.departmentId = incident.departmentId;
+      activeAssignment.status = 'assigned';
+      activeAssignment.jobStatus = 'ASSIGNED';
+      activeAssignment.assignmentVersion = (activeAssignment.assignmentVersion || 1) + 1;
+      activeAssignment.assignmentHistory.push({
+        previousWorkerId: prevWorker,
+        newWorkerId: new Types.ObjectId(assigneeUserId),
+        assignedBy: new Types.ObjectId(assignedByUserId),
+        action: 'reassigned',
+        reason: 'Updated via incident assignment endpoint',
+        timestamp: now,
+      });
+      await activeAssignment.save();
+    } else {
+      await Assignment.create({
+        organizationId: incident.organizationId,
+        incidentId: incident._id,
+        assignedTo: new Types.ObjectId(assigneeUserId),
+        assignedBy: new Types.ObjectId(assignedByUserId),
+        departmentId: incident.departmentId,
+        status: 'assigned',
+        jobStatus: 'ASSIGNED',
+        assignmentVersion: 1,
+        priority: incident.priority || 'medium',
+        notes: 'Assigned via incident triage',
+        slaDeadline: incident.sla?.deadline || new Date(Date.now() + 4 * 60 * 60 * 1000),
+        timeline: [
+          {
+            status: 'assigned',
+            timestamp: now,
+            performedBy: new Types.ObjectId(assignedByUserId),
+            notes: 'Assigned to field worker',
+          },
+        ],
+        assignmentHistory: [
+          {
+            newWorkerId: new Types.ObjectId(assigneeUserId),
+            assignedBy: new Types.ObjectId(assignedByUserId),
+            action: 'assigned',
+            timestamp: now,
+          },
+        ],
+      });
+    }
+
+    await WorkerAvailability.findOneAndUpdate(
+      { userId: new Types.ObjectId(assigneeUserId), organizationId: incident.organizationId },
+      { $inc: { activeWorkOrderCount: 1 }, $set: { status: 'busy' } },
+      { upsert: true },
+    );
+  } catch (syncErr: any) {
+    logger.warn({ err: syncErr?.message }, '[assignIncident] Assignment sync notice');
+  }
 
   logger.info({ incidentId: id, assignedTo: assigneeUserId }, 'Incident assigned to field worker/officer');
 
@@ -650,12 +921,16 @@ export async function assignIncident(
 
 export async function resolveIncident(
   id: string,
-  _organizationId: string,
+  organizationId: string,
   resolvedByUserId: string,
   notes: string,
   evidenceIds?: string[],
 ): Promise<IIncident> {
-  const incident = await Incident.findById(id);
+  const filter: Record<string, any> = { _id: id };
+  if (organizationId && Types.ObjectId.isValid(organizationId)) {
+    filter.organizationId = new Types.ObjectId(organizationId);
+  }
+  const incident = await Incident.findOne(filter);
 
   if (!incident) {
     throw new NotFoundError('Incident');
@@ -686,7 +961,7 @@ export async function resolveIncident(
 
   const payload = incident.toJSON();
   emitToIncident(id, SOCKET_EVENTS.INCIDENT_RESOLVED, payload);
-  emitToOrg(incident.organizationId?.toString() || _organizationId, SOCKET_EVENTS.INCIDENT_RESOLVED, payload);
+  emitToOrg(incident.organizationId?.toString() || organizationId, SOCKET_EVENTS.INCIDENT_RESOLVED, payload);
   emitToUser(incident.reportedBy.toString(), SOCKET_EVENTS.NOTIFICATION_NEW, {
     title: 'Incident Resolved',
     message: `Your report #${incident.incidentNumber} (${incident.title}) has been marked as resolved!`,
@@ -757,32 +1032,37 @@ export async function submitVerificationVote(
 
 // ── Metrics & Aggregations ───────────────────────────────────
 
-export async function getIncidentMetrics(organizationId: string): Promise<{
+export async function getIncidentMetrics(organizationId?: string): Promise<{
   total: number;
   active: number;
   resolved: number;
   emergency: number;
+  slaAdherence: number;
   byCategory: Record<string, number>;
   byStatus: Record<string, number>;
   byPriority: Record<string, number>;
 }> {
-  const orgObjId = new Types.ObjectId(organizationId);
+  const match: Record<string, any> = {};
+  if (organizationId && Types.ObjectId.isValid(organizationId)) {
+    match.organizationId = new Types.ObjectId(organizationId);
+  }
 
-  const [total, byStatusAgg, byCategoryAgg, byPriorityAgg, emergency] = await Promise.all([
-    Incident.countDocuments({ organizationId: orgObjId }),
+  const [total, byStatusAgg, byCategoryAgg, byPriorityAgg, emergency, slaBreached] = await Promise.all([
+    Incident.countDocuments(match),
     Incident.aggregate([
-      { $match: { organizationId: orgObjId } },
+      { $match: match },
       { $group: { _id: '$status', count: { $sum: 1 } } },
     ]),
     Incident.aggregate([
-      { $match: { organizationId: orgObjId } },
+      { $match: match },
       { $group: { _id: '$category', count: { $sum: 1 } } },
     ]),
     Incident.aggregate([
-      { $match: { organizationId: orgObjId } },
+      { $match: match },
       { $group: { _id: '$priority', count: { $sum: 1 } } },
     ]),
-    Incident.countDocuments({ organizationId: orgObjId, isEmergency: true }),
+    Incident.countDocuments({ ...match, isEmergency: true }),
+    Incident.countDocuments({ ...match, 'sla.breached': true }),
   ]);
 
   const byStatus: Record<string, number> = {};
@@ -795,13 +1075,15 @@ export async function getIncidentMetrics(organizationId: string): Promise<{
   for (const item of byPriorityAgg) byPriority[item._id] = item.count;
 
   const resolved = (byStatus[INCIDENT_STATUSES.RESOLVED] || 0) + (byStatus[INCIDENT_STATUSES.CLOSED] || 0);
-  const active = total - resolved - (byStatus[INCIDENT_STATUSES.REJECTED] || 0);
+  const active = Math.max(0, total - resolved - (byStatus[INCIDENT_STATUSES.REJECTED] || 0));
+  const slaAdherence = total > 0 ? Math.max(0, Math.round(((total - slaBreached) / total) * 1000) / 10) : 100;
 
   return {
     total,
     active,
     resolved,
     emergency,
+    slaAdherence,
     byCategory,
     byStatus,
     byPriority,

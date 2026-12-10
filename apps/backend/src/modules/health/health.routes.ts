@@ -6,6 +6,9 @@ import { Router, type Request, type Response } from 'express';
 import mongoose from 'mongoose';
 import { getRedis } from '../../config/redis.js';
 import { runDatabaseSeed } from '../../seed/seed.js';
+import { env } from '../../config/env.js';
+import { authenticate } from '../../middleware/authenticate.js';
+import { requireRole } from '../../middleware/authorize.js';
 
 const router = Router();
 
@@ -26,22 +29,38 @@ router.get('/health', (_req: Request, res: Response) => {
 });
 
 /**
- * POST /seed — on-demand database seed
+ * POST /seed — restricted seed endpoint (blocked in production unless authenticated system_admin)
  */
-router.post('/seed', async (_req: Request, res: Response) => {
-  try {
-    await runDatabaseSeed();
-    res.json({
-      success: true,
-      message: 'Civiora database successfully seeded with demo personas, SLA policies, and digital twin assets',
-    });
-  } catch (err: any) {
-    res.status(500).json({
-      success: false,
-      error: err.message,
-    });
-  }
-});
+router.post(
+  '/seed',
+  (req, res, next) => {
+    if (env.NODE_ENV === 'production' && process.env.ALLOW_DEV_SEED !== 'true') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Public seeding is disabled in production' },
+      });
+      return;
+    }
+    if (env.NODE_ENV === 'production') {
+      return authenticate(req, res, () => requireRole('system_admin')(req, res, next));
+    }
+    next();
+  },
+  async (_req: Request, res: Response) => {
+    try {
+      await runDatabaseSeed();
+      res.json({
+        success: true,
+        message: 'Civiora database seeded successfully',
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        success: false,
+        error: env.NODE_ENV === 'production' ? 'Seed failed' : err.message,
+      });
+    }
+  },
+);
 
 /**
  * GET /ready — readiness probe

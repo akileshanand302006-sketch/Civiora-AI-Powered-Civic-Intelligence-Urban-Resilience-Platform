@@ -40,6 +40,9 @@ export interface UserPreferences {
   language: string;
 }
 
+export type AccountStatus = 'active' | 'suspended' | 'locked' | 'pending_verification';
+export type WorkerAvailabilityStatus = 'available' | 'busy' | 'off_duty' | 'unavailable';
+
 export interface User {
   id: string;
   organizationId: string;
@@ -47,7 +50,13 @@ export interface User {
   profile: UserProfile;
   role: Role;
   permissions: string[];
+  delegatedPermissions?: string[];
   departmentId?: string;
+  skills?: string[];
+  serviceAreas?: string[];
+  availabilityStatus?: WorkerAvailabilityStatus;
+  maxConcurrentJobs?: number;
+  accountStatus?: AccountStatus;
   trust: UserTrust;
   security: UserSecurity;
   preferences: UserPreferences;

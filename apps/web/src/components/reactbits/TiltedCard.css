@@ -1,0 +1,186 @@
+.tilted-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  outline: none;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tilted-card[data-fluid] {
+  display: block;
+}
+
+.tilted-card[data-interactive] {
+  cursor: pointer;
+}
+
+.tilted-card[data-active] {
+  z-index: 2;
+}
+
+.tilted-card__shadow {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+  background: var(--tc-shadow-color, rgba(3, 8, 28, 0.65));
+  filter: blur(22px);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.tilted-card__body {
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+  transform-style: preserve-3d;
+}
+
+.tilted-card[data-fluid] .tilted-card__body {
+  display: grid;
+  width: 100%;
+  max-height: none;
+}
+
+.tilted-card__face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--tc-radius);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  isolation: isolate;
+}
+
+.tilted-card[data-fluid] .tilted-card__face {
+  position: relative;
+  grid-area: 1 / 1;
+  inset: auto;
+  width: 100%;
+  height: 100%;
+}
+
+.tilted-card__back {
+  transform: rotateY(180deg);
+}
+
+.tilted-card__img {
+  position: absolute;
+  display: block;
+  max-width: none;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.tilted-card__layer {
+  position: relative;
+}
+
+.tilted-card:not([data-fluid]) .tilted-card__layer {
+  position: absolute;
+  inset: 0;
+}
+
+.tilted-card__img,
+.tilted-card__layer {
+  transform: translate3d(
+    calc(var(--tc-px, 0) * var(--tc-depth, 0) * 1px),
+    calc(var(--tc-py, 0) * var(--tc-depth, 0) * 1px),
+    0
+  );
+}
+
+.tilted-card__glare {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: radial-gradient(
+    farthest-corner circle at var(--tc-gx, 50%) var(--tc-gy, 50%),
+    rgba(var(--tc-glare-rgb, 125, 178, 255), calc(var(--tc-glare, 0) * 0.24)) 0%,
+    rgba(var(--tc-glare-rgb, 125, 178, 255), calc(var(--tc-glare, 0) * 0.21)) 12%,
+    rgba(var(--tc-glare-rgb, 125, 178, 255), calc(var(--tc-glare, 0) * 0.14)) 26%,
+    rgba(var(--tc-glare-rgb, 125, 178, 255), calc(var(--tc-glare, 0) * 0.06)) 42%,
+    rgba(var(--tc-glare-rgb, 125, 178, 255), 0) 60%
+  );
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+.tilted-card__rim {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: inherit;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.tilted-card__edge {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  box-sizing: border-box;
+  padding: 1px;
+  border-radius: inherit;
+  background: radial-gradient(
+    farthest-side circle at var(--tc-gx, 50%) var(--tc-gy, 50%),
+    rgba(var(--tc-glare-rgb, 125, 178, 255), calc(var(--tc-glare, 0) * 0.28)) 0%,
+    rgba(var(--tc-glare-rgb, 125, 178, 255), calc(var(--tc-glare, 0) * 0.14)) 32%,
+    rgba(var(--tc-glare-rgb, 125, 178, 255), 0) 75%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+.tilted-card:focus-visible .tilted-card__rim {
+  box-shadow:
+    inset 0 0 0 2px rgba(125, 178, 255, 0.55),
+    inset 0 0 0 3px rgba(9, 23, 71, 0.45);
+}
+
+.tilted-card__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  transform: translateZ(var(--tc-lift, 30px));
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.tilted-card__caption {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  margin: 16px 0 0 14px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: rgba(9, 23, 71, 0.88);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow:
+    0 0 0 1px rgba(125, 178, 255, 0.22),
+    0 10px 22px -8px rgba(3, 8, 28, 0.72);
+  color: #E6F0FF;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+}

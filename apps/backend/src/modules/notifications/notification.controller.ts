@@ -3,24 +3,34 @@
 // ============================================================
 
 import type { Request, Response, NextFunction } from 'express';
+import { Types } from 'mongoose';
 import { Notification } from './notification.model.js';
 import { EmergencyEvent } from './emergencyEvent.model.js';
+import { EmailDeliveryRecord } from './emailDelivery.model.js';
+import {
+  handleResendWebhookEvent,
+  processPendingEmailOutbox,
+  retryFailedEmailDelivery,
+  isLiveResendEnabled,
+} from './emailNotification.service.js';
+import { escapeRegex } from '../../utils/regex.js';
 
 export async function getNotifications(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const user = (req as any).user;
-    const limit = parseInt(req.query.limit as string) || 30;
+    const user = req.user!;
+    const limit = Math.min(parseInt(req.query.limit as string, 10) || 40, 100);
+    const userId = new Types.ObjectId(user.sub);
+    const filter: Record<string, any> = { userId };
+    if (user.org && Types.ObjectId.isValid(user.org)) {
+      filter.organizationId = new Types.ObjectId(user.org);
+    }
 
-    const notifications = await Notification.find({
-      userId: user.userId,
-      organizationId: user.organizationId,
-    })
+    const notifications = await Notification.find(filter)
       .sort({ createdAt: -1 })
       .limit(limit);
 
     const unreadCount = await Notification.countDocuments({
-      userId: user.userId,
-      organizationId: user.organizationId,
+      ...filter,
       isRead: false,
     });
 
@@ -38,22 +48,24 @@ export async function getNotifications(req: Request, res: Response, next: NextFu
 
 export async function markAsRead(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const user = (req as any).user;
+    const user = req.user!;
     const { id } = req.params;
+    const userId = new Types.ObjectId(user.sub);
 
     if (id === 'all') {
-      await Notification.updateMany(
-        { userId: user.userId, organizationId: user.organizationId, isRead: false },
-        { $set: { isRead: true, readAt: new Date() } }
-      );
+      const filter: Record<string, any> = { userId, isRead: false };
+      if (user.org && Types.ObjectId.isValid(user.org)) {
+        filter.organizationId = new Types.ObjectId(user.org);
+      }
+      await Notification.updateMany(filter, { $set: { isRead: true, readAt: new Date() } });
       res.json({ success: true, message: 'All notifications marked as read' });
       return;
     }
 
     const notification = await Notification.findOneAndUpdate(
-      { _id: id, userId: user.userId },
+      { _id: id, userId },
       { $set: { isRead: true, readAt: new Date() } },
-      { new: true }
+      { new: true },
     );
 
     res.json({ success: true, data: notification });
@@ -62,11 +74,27 @@ export async function markAsRead(req: Request, res: Response, next: NextFunction
   }
 }
 
+export async function markAllAsRead(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const user = req.user!;
+    const filter: Record<string, any> = { userId: new Types.ObjectId(user.sub), isRead: false };
+    if (user.org && Types.ObjectId.isValid(user.org)) {
+      filter.organizationId = new Types.ObjectId(user.org);
+    }
+    const result = await Notification.updateMany(filter, { $set: { isRead: true, readAt: new Date() } });
+    res.json({ success: true, data: { updated: result.modifiedCount }, message: 'All notifications marked as read' });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function getEmergencyBroadcasts(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const user = (req as any).user;
+    const user = req.user;
     const filter: Record<string, any> = { isActive: true };
-    if (user?.organizationId) filter.organizationId = user.organizationId;
+    if (user?.org && user.role !== 'system_admin') {
+      filter.organizationId = new Types.ObjectId(user.org);
+    }
 
     const broadcasts = await EmergencyEvent.find(filter).sort({ createdAt: -1 }).limit(10);
     res.json({ success: true, data: broadcasts });
@@ -77,50 +105,115 @@ export async function getEmergencyBroadcasts(req: Request, res: Response, next: 
 
 /**
  * GET /api/v1/notifications/operations
- * Platform-wide administrative notification delivery metrics & delivery audit log
+ * Tenant-scoped (or global for SYSTEM_ADMIN) email outbox + dispatch metrics & audit log
  */
 export async function getNotificationOperations(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
+    const user = req.user!;
     const { DispatchRecord } = await import('../reports/dispatch.model.js');
     const statusFilter = req.query.status as string;
     const search = req.query.search as string;
 
-    const query: Record<string, any> = {};
+    const dispatchQuery: Record<string, any> = {};
+    const outboxQuery: Record<string, any> = {};
+    const orgScopedFilter: Record<string, any> = {};
+
+    if (user.role !== 'system_admin' && user.org && Types.ObjectId.isValid(user.org)) {
+      const orgObj = new Types.ObjectId(user.org);
+      orgScopedFilter.organizationId = orgObj;
+      outboxQuery.$or = [{ organizationId: orgObj }, { organizationId: { $exists: false } }];
+    }
+
     if (statusFilter && statusFilter !== 'all') {
-      query.status = statusFilter;
+      dispatchQuery.status = statusFilter;
+      outboxQuery.status = statusFilter;
     }
     if (search) {
-      query.$or = [
-        { incidentNumber: { $regex: search, $options: 'i' } },
-        { recipientEmail: { $regex: search, $options: 'i' } },
-        { reporterName: { $regex: search, $options: 'i' } },
+      const escaped = escapeRegex(search.trim());
+      dispatchQuery.$or = [
+        { incidentNumber: { $regex: escaped, $options: 'i' } },
+        { recipientEmail: { $regex: escaped, $options: 'i' } },
+        { reporterName: { $regex: escaped, $options: 'i' } },
       ];
+      outboxQuery.$and = [
+        ...(outboxQuery.$or ? [{ $or: outboxQuery.$or }] : []),
+        {
+          $or: [
+            { incidentNumber: { $regex: escaped, $options: 'i' } },
+            { recipientEmail: { $regex: escaped, $options: 'i' } },
+            { eventType: { $regex: escaped, $options: 'i' } },
+            { subject: { $regex: escaped, $options: 'i' } },
+          ],
+        },
+      ];
+      delete outboxQuery.$or;
     }
 
-    const [dispatches, totalNotifications, inAppCount, sentCount, failedCount] = await Promise.all([
-      DispatchRecord.find(query).sort({ createdAt: -1 }).limit(100).lean(),
+    const [
+      outboxDeliveries,
+      dispatches,
+      outboxTotal,
+      outboxAccepted,
+      outboxDelivered,
+      outboxRetry,
+      outboxFailed,
+      dispatchTotal,
+      dispatchSent,
+      dispatchFailed,
+      inAppCount,
+    ] = await Promise.all([
+      EmailDeliveryRecord.find(outboxQuery).sort({ createdAt: -1 }).limit(100).lean(),
+      DispatchRecord.find(dispatchQuery).sort({ createdAt: -1 }).limit(50).lean(),
+      EmailDeliveryRecord.countDocuments(orgScopedFilter.organizationId ? { organizationId: orgScopedFilter.organizationId } : {}),
+      EmailDeliveryRecord.countDocuments({ ...(orgScopedFilter.organizationId ? { organizationId: orgScopedFilter.organizationId } : {}), status: { $in: ['accepted', 'sent'] } }),
+      EmailDeliveryRecord.countDocuments({ ...(orgScopedFilter.organizationId ? { organizationId: orgScopedFilter.organizationId } : {}), status: 'delivered' }),
+      EmailDeliveryRecord.countDocuments({ ...(orgScopedFilter.organizationId ? { organizationId: orgScopedFilter.organizationId } : {}), status: { $in: ['pending', 'sending', 'processing', 'retry_scheduled'] } }),
+      EmailDeliveryRecord.countDocuments({ ...(orgScopedFilter.organizationId ? { organizationId: orgScopedFilter.organizationId } : {}), status: { $in: ['failed', 'bounced', 'dead_letter'] } }),
       DispatchRecord.countDocuments({}),
-      Notification.countDocuments({}),
       DispatchRecord.countDocuments({ status: 'sent' }),
       DispatchRecord.countDocuments({ status: 'failed' }),
+      Notification.countDocuments(orgScopedFilter),
     ]);
 
+    const totalEmail = outboxTotal + dispatchTotal;
+    const acceptedTotal = outboxAccepted + dispatchSent;
+    const deliveredTotal = outboxDelivered + dispatchSent;
+    const failedTotal = outboxFailed + dispatchFailed;
+
+    const combinedDeliveries = [
+      ...outboxDeliveries.map((d: any) => ({
+        ...d,
+        id: String(d._id),
+        source: 'outbox',
+      })),
+      ...dispatches.map((d: any) => ({
+        ...d,
+        id: String(d._id),
+        eventType: 'MUNICIPAL_DISPATCH',
+        template: 'municipal_dispatch_pdf',
+        source: 'dispatch',
+      })),
+    ]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 120);
+
     const stats = {
-      total: totalNotifications + inAppCount,
-      emailDispatches: totalNotifications,
+      total: totalEmail + inAppCount,
+      emailDispatches: totalEmail,
       inAppAlerts: inAppCount,
-      accepted: sentCount,
-      delivered: sentCount,
-      failed: failedCount,
-      pending: totalNotifications - (sentCount + failedCount),
-      successRate: totalNotifications > 0 ? Math.round((sentCount / totalNotifications) * 100) : 100,
+      accepted: acceptedTotal,
+      delivered: deliveredTotal,
+      failed: failedTotal,
+      pending: outboxRetry + Math.max(0, dispatchTotal - (dispatchSent + dispatchFailed)),
+      liveResendEnabled: isLiveResendEnabled(),
+      successRate: totalEmail > 0 ? Math.round(((acceptedTotal + outboxDelivered) / totalEmail) * 100) : 100,
     };
 
     res.json({
       success: true,
       data: {
         stats,
-        deliveries: dispatches,
+        deliveries: combinedDeliveries,
       },
       requestId: req.requestId,
     });
@@ -131,11 +224,30 @@ export async function getNotificationOperations(req: Request, res: Response, nex
 
 /**
  * POST /api/v1/notifications/deliveries/:id/retry
- * Safe, idempotent retry of failed notification deliveries with backoff logging
+ * Safe, idempotent retry of failed outbox email or dispatch deliveries
  */
 export async function retryNotificationDelivery(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
+
+    // 1. Check EmailDeliveryRecord outbox first
+    const outboxDoc = await EmailDeliveryRecord.findById(id).lean();
+    if (outboxDoc) {
+      const result = await retryFailedEmailDelivery(id);
+      res.json({
+        success: result.ok,
+        data: {
+          recordId: id,
+          status: result.status,
+          error: result.error,
+          message: result.ok ? 'Email outbox delivery retried successfully' : 'Retry attempted and logged',
+        },
+        requestId: req.requestId,
+      });
+      return;
+    }
+
+    // 2. Fall back to legacy DispatchRecord
     const { DispatchRecord } = await import('../reports/dispatch.model.js');
     const { dispatchIncidentReport } = await import('../reports/dispatch.service.js');
     const { Incident } = await import('../incidents/incident.model.js');
@@ -143,7 +255,7 @@ export async function retryNotificationDelivery(req: Request, res: Response, nex
 
     const record = await DispatchRecord.findById(id);
     if (!record) {
-      res.status(404).json({ success: false, error: { message: 'Dispatch record not found' } });
+      res.status(404).json({ success: false, error: { message: 'Delivery record not found' } });
       return;
     }
 
@@ -180,6 +292,32 @@ export async function retryNotificationDelivery(req: Request, res: Response, nex
       },
       requestId: req.requestId,
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function flushOutboxNow(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const result = await processPendingEmailOutbox(50);
+    res.json({
+      success: true,
+      data: result,
+      requestId: req.requestId,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * POST /api/v1/notifications/webhooks/resend
+ * Tracks actual Resend delivery, bounce, complaint, and delay events separately from API acceptance
+ */
+export async function resendWebhook(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const result = await handleResendWebhookEvent(req.body);
+    res.status(200).json({ received: true, ...result });
   } catch (err) {
     next(err);
   }

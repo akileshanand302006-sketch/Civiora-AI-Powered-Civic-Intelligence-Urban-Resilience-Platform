@@ -14,9 +14,9 @@ import {
 } from '@civicpulse/shared';
 
 export interface DownloadReportOptions {
-  kind: DocumentKind; // 'incident' | 'resolution'
+  kind: DocumentKind; // 'incident' | 'resolution' | 'intelligence'
   incidentIdOrNumber: string;
-  format: ReportFormat; // 'pdf' | 'txt' | 'json' | 'csv'
+  format: ReportFormat; // 'pdf' | 'docx' | 'xlsx' | 'csv' | 'json' | 'txt' | 'html' | 'zip'
   version?: number;
   reporterOverrides?: {
     name?: string;
@@ -87,13 +87,15 @@ export async function downloadReportFile(options: DownloadReportOptions): Promis
 
   const spec = REPORT_FORMAT_SPECS[format];
   if (!spec) {
-    throw new Error(`Unsupported download format '${format}'. Supported: pdf, txt, json, csv`);
+    throw new Error(`Unsupported download format '${format}'. Supported: pdf, docx, xlsx, csv, json, txt, html, zip`);
   }
 
   // Construct format-explicit API endpoint
   let endpoint = '';
   if (kind === 'resolution') {
     endpoint = `/incidents/${encodeURIComponent(incidentIdOrNumber)}/resolution/export?format=${format}`;
+  } else if (kind === 'intelligence') {
+    endpoint = `/reports/${encodeURIComponent(incidentIdOrNumber)}/download/${format}`;
   } else {
     endpoint = `/incidents/${encodeURIComponent(incidentIdOrNumber)}/report/export?format=${format}`;
   }

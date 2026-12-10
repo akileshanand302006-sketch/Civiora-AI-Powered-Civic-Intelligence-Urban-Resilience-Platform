@@ -3,8 +3,16 @@
 // Authoritative MIME types, safe filename sanitization, and specs
 // ============================================================
 
-export type ReportFormat = 'pdf' | 'txt' | 'json' | 'csv';
-export type DocumentKind = 'incident' | 'resolution';
+export type ReportFormat = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'json' | 'txt' | 'html' | 'zip';
+export type DocumentKind = 'incident' | 'resolution' | 'intelligence';
+export type IntelligenceReportType =
+  | 'citizen_report'
+  | 'department_operational'
+  | 'worker_performance'
+  | 'municipal_intelligence'
+  | 'incident_resolution'
+  | 'ai_analysis'
+  | 'audit_security';
 
 export interface ReportFormatSpec {
   format: ReportFormat;
@@ -20,6 +28,20 @@ export const REPORT_FORMAT_SPECS: Record<ReportFormat, ReportFormatSpec> = {
     extension: '.pdf',
     mimeType: 'application/pdf',
     label: 'Official PDF Document',
+    isBinary: true,
+  },
+  docx: {
+    format: 'docx',
+    extension: '.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    label: 'Microsoft Word (.docx)',
+    isBinary: true,
+  },
+  xlsx: {
+    format: 'xlsx',
+    extension: '.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    label: 'Excel Workbook (.xlsx)',
     isBinary: true,
   },
   txt: {
@@ -42,6 +64,20 @@ export const REPORT_FORMAT_SPECS: Record<ReportFormat, ReportFormatSpec> = {
     mimeType: 'text/csv; charset=utf-8',
     label: 'Tabular CSV',
     isBinary: false,
+  },
+  html: {
+    format: 'html',
+    extension: '.html',
+    mimeType: 'text/html; charset=utf-8',
+    label: 'Standalone HTML Report',
+    isBinary: false,
+  },
+  zip: {
+    format: 'zip',
+    extension: '.zip',
+    mimeType: 'application/zip',
+    label: 'Complete Evidence & Reports Archive (.zip)',
+    isBinary: true,
   },
 };
 
@@ -78,7 +114,12 @@ export function generateReportFilename(
 ): string {
   const safeRef = sanitizeReportFilenameId(referenceId);
   const spec = REPORT_FORMAT_SPECS[format] || REPORT_FORMAT_SPECS.pdf;
-  const prefix = kind === 'resolution' ? 'Civiora_Resolution' : 'Civiora_Report';
+  const prefix =
+    kind === 'resolution'
+      ? 'Civiora_Resolution'
+      : kind === 'intelligence'
+      ? 'Civiora_Intelligence'
+      : 'Civiora_Report';
   const versionSuffix = kind === 'resolution' && version && version > 1 ? `_v${version}` : '';
   return `${prefix}_${safeRef}${versionSuffix}${spec.extension}`;
 }

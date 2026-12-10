@@ -8,12 +8,16 @@ import {
 } from '@civicpulse/shared';
 
 describe('Civiora Canonical Hazard Taxonomy & Prediction State', () => {
-  it('contains exactly 18 master hazard categories including Other / Unclassified', () => {
-    expect(ALL_INCIDENT_CATEGORIES.length).toBe(18);
+  it('contains all canonical hazard categories including road damage, garbage, electrical hazards, and Other / Unclassified', () => {
+    expect(ALL_INCIDENT_CATEGORIES.length).toBe(24);
     expect(ALL_INCIDENT_CATEGORIES).toContain('garbage_accumulation');
     expect(ALL_INCIDENT_CATEGORIES).toContain('pothole');
     expect(ALL_INCIDENT_CATEGORIES).toContain('road_damage');
     expect(ALL_INCIDENT_CATEGORIES).toContain('broken_streetlight');
+    expect(ALL_INCIDENT_CATEGORIES).toContain('exposed_electrical_hazard');
+    expect(ALL_INCIDENT_CATEGORIES).toContain('transformer_hazard');
+    expect(ALL_INCIDENT_CATEGORIES).toContain('flooding');
+    expect(ALL_INCIDENT_CATEGORIES).toContain('drainage_blockage');
     expect(ALL_INCIDENT_CATEGORIES).toContain('other');
   });
 
@@ -59,11 +63,11 @@ describe('Civiora Canonical Hazard Taxonomy & Prediction State', () => {
 
   it('detects uncertainty when confidence is below calibrated threshold or category is other', () => {
     const isUncertain = (conf: number | null, cat: IncidentCategory) => {
-      return cat === 'other' || conf === null || conf < 0.40;
+      return cat === 'other' || conf === null || conf < 0.25;
     };
 
     expect(isUncertain(0.92, 'garbage_accumulation')).toBe(false);
-    expect(isUncertain(0.35, 'garbage_accumulation')).toBe(true);
+    expect(isUncertain(0.20, 'garbage_accumulation')).toBe(true);
     expect(isUncertain(null, 'garbage_accumulation')).toBe(true);
     expect(isUncertain(0.95, 'other')).toBe(true);
   });

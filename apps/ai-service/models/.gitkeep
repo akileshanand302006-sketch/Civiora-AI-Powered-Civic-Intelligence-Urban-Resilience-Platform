@@ -1,0 +1,1 @@
+# Keep trained model checkpoints (best.pt, best-seg.pt) here outside public static directories.

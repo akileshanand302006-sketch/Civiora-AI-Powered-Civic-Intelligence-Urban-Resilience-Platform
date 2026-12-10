@@ -1,21 +1,21 @@
 // ============================================================
 // Civiora AI Routes
-// Fast, Type-Safe Endpoints for Multimodal AI Services
 // ============================================================
 
-import { Router, Request, Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { aiController } from './ai.controller.js';
+import { authenticate, optionalAuthenticate } from '../../middleware/authenticate.js';
+import { requireRole } from '../../middleware/authorize.js';
 
 const router = Router();
 
-// Configure in-memory upload storage with file verification
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: 15 * 1024 * 1024, // 15MB max file size
   },
-  fileFilter: (_req: any, file: any, cb: any) => {
+  fileFilter: (_req, file, cb) => {
     const allowedMime = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
     if (allowedMime.includes(file.mimetype.toLowerCase())) {
       cb(null, true);
@@ -25,29 +25,65 @@ const upload = multer({
   },
 });
 
-/**
- * GET /api/v1/ai/models
- * Public/Authenticated endpoint for model readiness and storage budget report.
- */
+function handleImageUpload(req: Request, res: Response, next: NextFunction): void {
+  upload.single('file')(req, res, (err: unknown) => {
+    if (err) {
+      const msg = err instanceof Error ? err.message : 'File upload validation failed';
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_UPLOAD', message: msg },
+      });
+      return;
+    }
+    next();
+  });
+}
+
 router.get('/models', (req: Request, res: Response) => aiController.getModelsStatus(req, res));
 
-/**
- * POST /api/v1/ai/analyze-image
- * Authenticated endpoint for end-to-end multimodal image analysis.
- * Supports YOLO11, OCR, Qwen2.5-VL, CLIP, and YOLO11-seg.
- */
 router.post(
   '/analyze-image',
-  upload.single('file'),
-  (req: Request, res: Response) => aiController.analyzeImage(req, res)
+  optionalAuthenticate,
+  handleImageUpload,
+  (req: Request, res: Response, next: NextFunction) => aiController.analyzeImage(req, res, next)
 );
 
-/**
- * POST /api/v1/ai/find-similar-incidents
- * Evaluates duplicate candidate incidents based on visual embeddings and location.
- */
+router.post(
+  '/predict',
+  optionalAuthenticate,
+  handleImageUpload,
+  (req: Request, res: Response, next: NextFunction) => aiController.analyzeImage(req, res, next)
+);
+
+router.post(
+  '/feedback',
+  authenticate,
+  (req: Request, res: Response, next: NextFunction) => aiController.submitFeedback(req, res, next)
+);
+
+router.get(
+  '/predictions/:reportId',
+  authenticate,
+  (req: Request, res: Response, next: NextFunction) => aiController.getPredictionForReport(req, res, next)
+);
+
+router.get(
+  '/feedback/queue',
+  authenticate,
+  requireRole('manager', 'tenant_admin', 'system_admin'),
+  (req: Request, res: Response, next: NextFunction) => aiController.listFeedbackQueue(req, res, next)
+);
+
+router.patch(
+  '/feedback/:id/review',
+  authenticate,
+  requireRole('manager', 'tenant_admin', 'system_admin'),
+  (req: Request, res: Response, next: NextFunction) => aiController.reviewFeedbackSample(req, res, next)
+);
+
 router.post(
   '/find-similar-incidents',
+  optionalAuthenticate,
   (req: Request, res: Response) => aiController.findSimilarIncidents(req, res)
 );
 

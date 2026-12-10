@@ -68,7 +68,14 @@ export const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'Cache-Control'],
-  exposedHeaders: ['X-Request-Id'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'X-Request-Id',
+    'X-Idempotency-Key',
+    'X-CSRF-Token',
+    'Cache-Control',
+  ],
+  exposedHeaders: ['X-Request-Id', 'Content-Disposition', 'Content-Length'],
   maxAge: 86400,
 };

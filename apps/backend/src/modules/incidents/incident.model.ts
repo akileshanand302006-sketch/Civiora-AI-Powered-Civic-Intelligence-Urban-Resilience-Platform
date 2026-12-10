@@ -10,9 +10,11 @@ import {
   INCIDENT_STATUSES,
   INCIDENT_PRIORITIES,
   mapAiCategoryToCanonical,
+  mapLegacyIncidentToReportStatus,
   type IncidentCategory,
   type IncidentStatus,
   type IncidentPriority,
+  type ReportStatus,
 } from '@civicpulse/shared';
 
 export interface IIncident extends Document {
@@ -24,6 +26,7 @@ export interface IIncident extends Document {
   title: string;
   description: string;
   status: IncidentStatus;
+  reportStatus: ReportStatus;
   priority: IncidentPriority;
   isEmergency: boolean;
   location: {
@@ -32,6 +35,18 @@ export interface IIncident extends Document {
     address: string;
     precisionLevel: 'exact' | 'approximate' | 'zone';
     publicCoordinates: [number, number];
+  };
+  locationMetadata?: {
+    source: 'device' | 'cached' | 'ip' | 'manual';
+    accuracyMeters?: number;
+    capturedAt?: Date;
+    confirmedAt: Date;
+    manuallyAdjusted: boolean;
+    confirmedByCitizen: boolean;
+    deviceLocation?: {
+      type: 'Point';
+      coordinates: [number, number];
+    };
   };
   risk: {
     score: number;
@@ -141,6 +156,12 @@ const incidentSchema = new Schema<IIncident>(
       default: INCIDENT_STATUSES.REPORTED,
       index: true,
     },
+    reportStatus: {
+      type: String,
+      enum: ['REPORTED', 'UNDER_REVIEW', 'VERIFIED', 'RESOLVED', 'REJECTED', 'REOPENED'],
+      default: 'REPORTED',
+      index: true,
+    },
     priority: {
       type: String,
       enum: ALL_INCIDENT_PRIORITIES,
@@ -168,6 +189,22 @@ const incidentSchema = new Schema<IIncident>(
       publicCoordinates: {
         type: [Number],
         required: true,
+      },
+    },
+    locationMetadata: {
+      source: {
+        type: String,
+        enum: ['device', 'cached', 'ip', 'manual'],
+        default: 'manual',
+      },
+      accuracyMeters: { type: Number, min: 0 },
+      capturedAt: { type: Date },
+      confirmedAt: { type: Date },
+      manuallyAdjusted: { type: Boolean, default: false },
+      confirmedByCitizen: { type: Boolean, default: true },
+      deviceLocation: {
+        type: { type: String, enum: ['Point'] },
+        coordinates: { type: [Number] },
       },
     },
     risk: {
@@ -218,12 +255,12 @@ const incidentSchema = new Schema<IIncident>(
       totalReports: { type: Number, default: 1 },
     },
     sla: {
-      policyId: { type: Schema.Types.ObjectId },
+      policyId: { type: Schema.Types.ObjectId, ref: 'SLAPolicy' },
       deadline: { type: Date },
       breached: { type: Boolean, default: false, index: true },
       escalationLevel: { type: Number, default: 0 },
     },
-    departmentId: { type: Schema.Types.ObjectId, index: true },
+    departmentId: { type: Schema.Types.ObjectId, ref: 'Department', index: true },
     assignedTo: { type: Schema.Types.ObjectId, ref: 'User', index: true },
     reportedBy: {
       type: Schema.Types.ObjectId,
@@ -285,10 +322,13 @@ const incidentSchema = new Schema<IIncident>(
   },
 );
 
-// Canonicalize category automatically before Mongoose enum validation
+// Canonicalize category and keep 3-state reportStatus synchronized before validation
 incidentSchema.pre('validate', function (next) {
   if (this.category) {
     this.category = mapAiCategoryToCanonical(this.category as any);
+  }
+  if (this.isModified('status') || !this.reportStatus) {
+    this.reportStatus = mapLegacyIncidentToReportStatus(this.status);
   }
   next();
 });

@@ -6,6 +6,9 @@ Tests YOLO11, OCREngine, QwenVLEngine, CLIPEmbeddingEngine, and DamageSegmentati
 import pytest
 from PIL import Image
 from app.core.model_registry import model_registry
+from app.inference import inference_engine
+
+RUNTIME_OK, RUNTIME_ERR, _ = inference_engine.check_runtime()
 
 
 @pytest.fixture
@@ -13,6 +16,7 @@ def test_image():
     return Image.new("RGB", (640, 640), color=(120, 120, 120))
 
 
+@pytest.mark.skipif(not RUNTIME_OK, reason=f"PyTorch runtime unavailable on host: {RUNTIME_ERR}")
 def test_yolo_detector(test_image):
     detector = model_registry.detector
     res = detector.detect(test_image)
@@ -62,6 +66,7 @@ def test_clip_embeddings(test_image):
     assert abs(norm - 1.0) < 0.05
 
 
+@pytest.mark.skipif(not RUNTIME_OK, reason=f"PyTorch runtime unavailable on host: {RUNTIME_ERR}")
 def test_damage_segmentation(test_image):
     seg = model_registry.segmentation
     res = seg.segment_damage(test_image)

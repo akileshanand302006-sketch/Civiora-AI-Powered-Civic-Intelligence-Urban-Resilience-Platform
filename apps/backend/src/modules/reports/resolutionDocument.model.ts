@@ -26,8 +26,15 @@ export interface IResolutionDocument extends Document {
   totalDurationSeconds: number;
   activeDurationSeconds: number;
   completionSummary: string;
+  workPerformed?: string;
+  materialsUsed?: string[];
+  beforeEvidenceIds?: Types.ObjectId[];
+  afterEvidenceIds?: Types.ObjectId[];
   inspectionNotes?: string;
   resolutionCategory?: string;
+  reviewStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewRemarks?: string;
+  reviewedAt?: Date;
   status: 'approved' | 'superseded';
   generatedAt: Date;
   createdAt: Date;
@@ -113,8 +120,20 @@ const resolutionDocumentSchema = new Schema<IResolutionDocument>(
       type: String,
       required: true,
     },
+    workPerformed: String,
+    materialsUsed: { type: [String], default: [] },
+    beforeEvidenceIds: [{ type: Schema.Types.ObjectId, ref: 'Evidence' }],
+    afterEvidenceIds: [{ type: Schema.Types.ObjectId, ref: 'Evidence' }],
     inspectionNotes: String,
     resolutionCategory: String,
+    reviewStatus: {
+      type: String,
+      enum: ['PENDING', 'APPROVED', 'REJECTED'],
+      default: 'APPROVED',
+      index: true,
+    },
+    reviewRemarks: String,
+    reviewedAt: Date,
     status: {
       type: String,
       enum: ['approved', 'superseded'],

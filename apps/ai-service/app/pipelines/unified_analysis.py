@@ -43,19 +43,22 @@ class UnifiedAnalysisPipeline:
         except Exception as e:
             raise ValueError(f"Invalid or corrupted image payload: {e}")
 
-        # Step 2: Model 1 - YOLO11 Detection
+        # Step 2: Model 1 - Primary YOLO Object Detection
         yolo_result = {}
         try:
             yolo_result = self.registry.detector.detect(image)
         except Exception as e:
-            logger.error(f"YOLO11 execution error: {e}")
+            logger.error(f"YOLO execution error: {e}")
             yolo_result = {
-                "model_version": "YOLO11n-Error",
+                "model_version": "civiora-yolo26n-v1-unavailable",
                 "detected_count": 0,
                 "dominant_category": "other",
+                "suggested_category": "other",
                 "confidence": 0.0,
+                "uncertain": True,
                 "detections": [],
                 "latency_ms": 0.0,
+                "error": str(e),
             }
 
         dominant_category = yolo_result.get("dominant_category", "other")
@@ -145,6 +148,14 @@ class UnifiedAnalysisPipeline:
             segmentation_coverage_pct=coverage_pct,
             emergency_keywords=em_keywords,
         )
+
+        # Ensure human review is always required if detector produced no confident detections or errored
+        if yolo_result.get("uncertain", False) or not detected_hazards:
+            severity_evaluation.review_required = True
+            if yolo_result.get("error"):
+                severity_evaluation.reasons.append("Primary object detector unavailable; manual review required.")
+            elif not detected_hazards:
+                severity_evaluation.reasons.append("No civic hazards detected above confidence threshold; manual review required.")
 
         final_severity = severity_evaluation.band
 

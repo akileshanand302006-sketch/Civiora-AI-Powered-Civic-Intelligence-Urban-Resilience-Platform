@@ -22,7 +22,16 @@ import orgRoutes from './modules/organizations/org.routes.js';
 import userRoutes from './modules/users/user.routes.js';
 import locationRoutes from './modules/locations/location.routes.js';
 import operationsRoutes from './modules/operations/operations.routes.js';
+import managerRoutes from './modules/operations/manager.routes.js';
+import workerRoutes from './modules/operations/worker.routes.js';
+import {
+  analyticsRouter,
+  moderationRouter,
+  emergencyRouter,
+  evidenceRouter,
+} from './modules/operations/governance.routes.js';
 import notificationRoutes from './modules/notifications/notification.routes.js';
+import enterpriseReportRoutes from './modules/reports/report.routes.js';
 import securityRoutes from './modules/security/security.routes.js';
 import aiRoutes from './modules/ai/ai.routes.js';
 import contactRoutes from './modules/contact/contact.routes.js';
@@ -32,9 +41,30 @@ const app = express();
 
 // ── Security Headers ──────────────────────────────────────
 app.use(helmet({
-  contentSecurityPolicy: env.NODE_ENV === 'production' ? undefined : false,
+  contentSecurityPolicy: env.NODE_ENV === 'production'
+    ? {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", 'https://maps.googleapis.com'],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdn.jsdelivr.net'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'https://cdn.jsdelivr.net', 'data:'],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          mediaSrc: ["'self'", 'https:', 'blob:'],
+          connectSrc: ["'self'", 'https:', 'wss:'],
+          frameAncestors: ["'none'"],
+          objectSrc: ["'none'"],
+          upgradeInsecureRequests: [],
+        },
+      }
+    : false,
   crossOriginEmbedderPolicy: false,
+  frameguard: { action: 'deny' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
+app.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()');
+  next();
+});
 
 // ── CORS (Dynamic origin support for Vercel, Render & Local)
 app.use(cors(corsOptions));
@@ -62,6 +92,7 @@ if (env.NODE_ENV !== 'test') {
 app.set('trust proxy', 1);
 
 // ── Rate Limiting ─────────────────────────────────────────
+app.use('/api/', apiRateLimiter);
 app.use(`/api/${env.API_VERSION}/`, apiRateLimiter);
 
 // ── Routes ────────────────────────────────────────────────
@@ -80,6 +111,10 @@ app.use(`${apiPrefix}/organizations`, orgRoutes);
 // Users
 app.use(`${apiPrefix}/users`, userRoutes);
 
+// Enterprise Intelligence Report Generation Centre (mounts before legacy /:id incidentRoutes)
+app.use(`${apiPrefix}/reports`, enterpriseReportRoutes);
+app.use('/api/reports', enterpriseReportRoutes);
+
 // Incidents & Municipal Reports
 app.use(`${apiPrefix}/incidents`, incidentRoutes);
 app.use(`${apiPrefix}/reports`, incidentRoutes);
@@ -92,8 +127,21 @@ app.use(`${apiPrefix}/locations`, locationRoutes);
 // Operations, Work Orders & SLA Policies
 app.use(`${apiPrefix}/operations`, operationsRoutes);
 
+// Dedicated Role-Scoped Manager & Worker Lifecycles (Part 6 & Part 7)
+app.use('/api/manager', managerRoutes);
+app.use(`${apiPrefix}/manager`, managerRoutes);
+app.use('/api/worker', workerRoutes);
+app.use(`${apiPrefix}/worker`, workerRoutes);
+
+// Governance, Real Analytics, Moderation, Emergency & Private Evidence
+app.use(`${apiPrefix}/analytics`, analyticsRouter);
+app.use(`${apiPrefix}/moderation`, moderationRouter);
+app.use(`${apiPrefix}/emergency`, emergencyRouter);
+app.use(`${apiPrefix}/evidence`, evidenceRouter);
+
 // Notifications & Emergency Broadcasts
 app.use(`${apiPrefix}/notifications`, notificationRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // Security Threat & Audit Logs
 app.use(`${apiPrefix}/security`, securityRoutes);

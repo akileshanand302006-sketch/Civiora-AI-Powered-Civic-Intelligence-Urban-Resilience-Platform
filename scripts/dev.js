@@ -22,6 +22,12 @@ const { result } = concurrently(
       env: { CIVIORA_ROOT_ORCHESTRATED: '1' },
     },
     {
+      command: 'node scripts/startAiService.js',
+      name: 'ai',
+      prefixColor: 'green',
+      env: { CIVIORA_ROOT_ORCHESTRATED: '1' },
+    },
+    {
       command: 'node scripts/portBridge.js',
       name: 'bridge',
       prefixColor: 'yellow',

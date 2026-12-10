@@ -78,7 +78,7 @@ export function parseGoogleAddressComponents(
   formattedAddress: string,
   components: google.maps.GeocoderAddressComponent[],
   placeId?: string,
-  accuracyMeters: number = 10
+  accuracyMeters?: number
 ): CivicLocation {
   let streetNumber = '';
   let route = '';
@@ -139,100 +139,19 @@ export function parseGoogleAddressComponents(
 
 /**
  * Reverse geocode latitude and longitude to structured canonical CivicLocation
+ * without mutating original input coordinates or overwriting device accuracy.
  */
-export async function reverseGeocode(lat: number, lng: number): Promise<CivicLocation> {
-  // 1. Attempt official Google Maps Geocoder if loaded and configured
-  try {
-    const g = await loadGoogleMaps();
-    if (g?.maps?.Geocoder) {
-      const geocoder = new g.maps.Geocoder();
-      const response = await geocoder.geocode({
-        location: { lat, lng },
-      });
-
-      if (response.results && response.results.length > 0) {
-        const top = response.results[0]!;
-        return parseGoogleAddressComponents(
-          lat,
-          lng,
-          top.formatted_address,
-          top.address_components,
-          top.place_id,
-          10
-        );
-      }
-    }
-  } catch (err) {
-    console.warn('[Civiora] Google Geocoder fallback engaged:', err);
-  }
-
-  // 2. Resilient OpenStreetMap Nominatim reverse geocoding fallback
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&addressdetails=1`,
-      {
-        headers: {
-          'Accept-Language': 'en',
-          'User-Agent': 'Civiora-GovTech-TamilNadu/2.0',
-        },
-      }
-    );
-
-    if (res.ok) {
-      const data = await res.json();
-      const addr = data.address || {};
-      const locality = addr.suburb || addr.neighbourhood || addr.village;
-      const districtRaw = addr.state_district || addr.county || addr.district;
-
-      const matchedDistrict =
-        resolveTamilNaduDistrict(districtRaw) ||
-        resolveTamilNaduDistrict(addr.city || addr.town) ||
-        findDistrictByCoordinates(lng, lat);
-
-      const districtName = matchedDistrict?.name || districtRaw || 'Tamil Nadu';
-      const cityName =
-        addr.city || addr.town || addr.municipality || matchedDistrict?.headquarters || 'Tamil Nadu';
-
-      return {
-        latitude: lat,
-        longitude: lng,
-        accuracy: 15,
-        accuracyConfidence: 'high',
-        formattedAddress: data.display_name || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-        name: data.name || addr.amenity || addr.road || cityName,
-        street: addr.road,
-        locality: locality,
-        city: cityName,
-        district: districtName,
-        districtId: matchedDistrict?.id,
-        state: addr.state || 'Tamil Nadu',
-        country: addr.country || 'India',
-        postalCode: addr.postcode,
-        placeId: data.place_id ? String(data.place_id) : undefined,
-        source: 'MAP_SELECTION',
-        selectedAt: new Date().toISOString(),
-      };
-    }
-  } catch (fallbackErr) {
-    console.error('[Civiora] Reverse geocode fallback note:', fallbackErr);
-  }
-
-  // 3. Coordinate fallback with canonical district boundary resolution
-  const districtFallback = findDistrictByCoordinates(lng, lat);
-  return {
-    latitude: lat,
-    longitude: lng,
-    accuracy: 30,
-    accuracyConfidence: 'approximate',
-    formattedAddress: `${districtFallback?.name || 'Tamil Nadu'} Coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-    city: districtFallback?.headquarters || 'Tamil Nadu',
-    district: districtFallback?.name || 'Tamil Nadu',
-    districtId: districtFallback?.id,
-    state: 'Tamil Nadu',
-    country: 'India',
-    source: 'MAP_SELECTION',
-    selectedAt: new Date().toISOString(),
-  };
+export async function reverseGeocode(
+  lat: number,
+  lng: number,
+  options?: {
+    preserveAccuracy?: number;
+    preserveSource?: CivicLocation['source'];
+    preserveAccuracyConfidence?: CivicLocation['accuracyConfidence'];
+  },
+): Promise<CivicLocation> {
+  const { resolveAddressForCoordinates } = await import('./location/reverseGeocodingService');
+  return resolveAddressForCoordinates(lat, lng, options);
 }
 
 /**

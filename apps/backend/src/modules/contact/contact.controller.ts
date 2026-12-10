@@ -41,6 +41,8 @@ export async function submitInquiry(req: Request, res: Response, next: NextFunct
       subject,
       message,
       incidentReference,
+      attachment,
+      privacyAccepted,
     } = req.body || {};
 
     // 1. Validation
@@ -100,6 +102,16 @@ export async function submitInquiry(req: Request, res: Response, next: NextFunct
       message: message.trim(),
       incidentId: linkedIncidentId,
       incidentNumber: linkedIncidentNumber,
+      ...(attachment && typeof attachment.name === 'string' && attachment.name.trim()
+        ? {
+            attachment: {
+              name: attachment.name.trim().slice(0, 255),
+              mimeType: typeof attachment.mimeType === 'string' ? attachment.mimeType.slice(0, 120) : undefined,
+              size: typeof attachment.size === 'number' ? attachment.size : undefined,
+            },
+          }
+        : {}),
+      privacyAccepted: Boolean(privacyAccepted),
       status: 'received',
       clientIp: req.ip || req.socket.remoteAddress,
       userAgent: req.headers['user-agent'],

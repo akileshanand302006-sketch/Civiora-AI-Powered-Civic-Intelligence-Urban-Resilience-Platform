@@ -83,3 +83,15 @@ export class BadRequestError extends AppError {
     super(message, 400, code);
   }
 }
+
+export class UnprocessableError extends AppError {
+  constructor(message: string, details?: Record<string, unknown>, code = 'UNPROCESSABLE_ENTITY') {
+    super(message, 422, code, details);
+  }
+}
+
+export class StateConflictError extends AppError {
+  constructor(message: string, details?: Record<string, unknown>) {
+    super(message, 409, 'INVALID_STATE_TRANSITION', details);
+  }
+}

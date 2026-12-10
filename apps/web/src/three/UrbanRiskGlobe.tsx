@@ -7,6 +7,7 @@ import React, { useRef, useMemo, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, Float } from '@react-three/drei';
 import * as THREE from 'three';
+import { GlassButton } from '../design-system/components';
 
 export interface GlobeZone {
   id: string;
@@ -323,35 +324,39 @@ export const UrbanRiskGlobe: React.FC<UrbanRiskGlobeProps> = ({
           <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#64D2FF' }} />
           <span className="fw-bold">SPATIAL RISK GLOBE</span>
           <span className="text-secondary">|</span>
-          <div className="btn-group btn-group-sm" role="group">
-            <button
+          <div className="d-flex align-items-center gap-1" role="group">
+            <GlassButton
+              type="button"
               onClick={() => setFilter('all')}
-              className={`btn btn-sm py-0 px-2 ${filter === 'all' ? 'btn-primary' : 'btn-outline-secondary'}`}
-              style={{ fontSize: '0.75rem' }}
+              variant={filter === 'all' ? 'primary' : 'ghost'}
+              size="xs"
             >
               All Zones
-            </button>
-            <button
+            </GlassButton>
+            <GlassButton
+              type="button"
               onClick={() => setFilter('critical')}
-              className={`btn btn-sm py-0 px-2 ${filter === 'critical' ? 'btn-danger' : 'btn-outline-secondary'}`}
-              style={{ fontSize: '0.75rem' }}
+              variant={filter === 'critical' ? 'danger' : 'ghost'}
+              size="xs"
             >
               Critical
-            </button>
-            <button
+            </GlassButton>
+            <GlassButton
+              type="button"
               onClick={() => setFilter('flood')}
-              className={`btn btn-sm py-0 px-2 ${filter === 'flood' ? 'btn-info text-white' : 'btn-outline-secondary'}`}
-              style={{ fontSize: '0.75rem' }}
+              variant={filter === 'flood' ? 'ice' : 'ghost'}
+              size="xs"
             >
               Flood Runoff
-            </button>
-            <button
+            </GlassButton>
+            <GlassButton
+              type="button"
               onClick={() => setFilter('predictive')}
-              className={`btn btn-sm py-0 px-2 ${filter === 'predictive' ? 'btn-warning' : 'btn-outline-secondary'}`}
-              style={{ fontSize: '0.75rem' }}
+              variant={filter === 'predictive' ? 'secondary' : 'ghost'}
+              size="xs"
             >
               AI Predictions
-            </button>
+            </GlassButton>
           </div>
         </div>
       </div>

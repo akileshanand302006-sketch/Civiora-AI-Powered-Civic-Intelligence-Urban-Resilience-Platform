@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useThemeStore } from '../../stores/themeStore';
 import { useAuthStore } from '../../stores/authStore';
+import { usePermissions } from '../../auth/PermissionProvider';
+import { PERMISSIONS } from '../../config/permissions';
+import { GlassSurface } from './GlassSurface';
+import { GlassButton } from './GlassButton';
 
 export interface DockItem {
   id: string;
@@ -15,13 +19,14 @@ export const GlassDock: React.FC = () => {
   const location = useLocation();
   const { resolvedTheme, toggleTheme } = useThemeStore();
   const { user, isAuthenticated, logout } = useAuthStore();
+  const { hasPermission } = usePermissions();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
+  const canReport = !isAuthenticated || hasPermission(PERMISSIONS.REPORTS_CREATE);
   const navItems: DockItem[] = [
     { id: 'overview', label: 'City Vision', icon: 'buildings', to: '/' },
     { id: 'twin', label: '3D City Twin', icon: 'box-seam', to: '/live-map' },
-    { id: 'report', label: 'Report Issue', icon: 'megaphone-fill', to: '/report' },
-    { id: 'analytics', label: 'Intelligence', icon: 'pie-chart', to: '/analytics' },
+    ...(canReport ? [{ id: 'report', label: 'Report Issue', icon: 'megaphone-fill', to: '/report' }] : []),
     { id: 'dashboard', label: 'Command Center', icon: 'grid-1x2-fill', to: '/dashboard' },
   ];
 
@@ -30,12 +35,18 @@ export const GlassDock: React.FC = () => {
       className="position-fixed bottom-0 start-50 translate-middle-x mb-2 mb-sm-4 d-flex d-lg-none"
       style={{ zIndex: 1000, maxWidth: 'calc(100vw - 16px)' }}
     >
-      <div
-        className="glass-dock d-flex align-items-center justify-content-center gap-1 shadow-lg"
+      <GlassSurface
+        tier="ultra"
+        depth="3d"
+        refraction
+        glow
+        className="d-flex align-items-center justify-content-center gap-1"
         style={{
+          borderRadius: '999px',
           padding: '0.35rem 0.6rem',
           maxWidth: '100%',
           overflowX: 'auto',
+          boxShadow: '0 24px 60px -12px rgba(9, 23, 71, 0.85), 0 0 35px var(--cp-ambient-glow)',
         }}
       >
         {/* Brand Icon (visible on >= sm screens) */}
@@ -43,11 +54,11 @@ export const GlassDock: React.FC = () => {
           to="/"
           className="d-none d-sm-flex align-items-center justify-content-center p-2 rounded-circle me-1 flex-shrink-0"
           style={{
-            background: 'linear-gradient(135deg, #527FC7, #9FC9FF)',
+            background: 'linear-gradient(135deg, #3B82F6, #7DB2FF)',
             width: '34px',
             height: '34px',
-            color: '#fff',
-            boxShadow: '0 0 16px rgba(159, 201, 255, 0.45)',
+            color: '#091747',
+            boxShadow: '0 0 16px rgba(125, 178, 255, 0.5)',
           }}
           title="Civiora Civic Intelligence"
         >
@@ -68,14 +79,14 @@ export const GlassDock: React.FC = () => {
                 onMouseLeave={() => setHoveredId(null)}
                 className="position-relative d-flex flex-column align-items-center justify-content-center px-2 px-sm-3 py-1 py-sm-2 rounded-pill text-decoration-none flex-shrink-0"
                 style={{
-                  color: isActive ? '#fff' : 'var(--cp-text-secondary)',
+                  color: isActive ? '#E6F0FF' : 'var(--cp-text-secondary)',
                   background: isActive
-                    ? 'radial-gradient(100% 100% at 50% 0%, rgba(82, 127, 199, 0.45) 0%, rgba(16, 33, 58, 0.7) 100%)'
+                    ? 'radial-gradient(100% 100% at 50% 0%, rgba(59, 130, 246, 0.45) 0%, rgba(13, 44, 142, 0.8) 100%)'
                     : isHovered
-                    ? 'rgba(255, 255, 255, 0.08)'
+                    ? 'rgba(125, 178, 255, 0.12)'
                     : 'transparent',
                   border: isActive
-                    ? '1px solid rgba(159, 201, 255, 0.45)'
+                    ? '1px solid rgba(125, 178, 255, 0.5)'
                     : '1px solid transparent',
                   transform: isHovered ? 'scale(1.05) translateY(-1px)' : 'scale(1)',
                   transition: 'all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)',
@@ -154,14 +165,16 @@ export const GlassDock: React.FC = () => {
                 {user?.profile?.firstName || 'Staff'}
               </span>
             </Link>
-            <button
+            <GlassButton
+              type="button"
               onClick={() => logout()}
-              className="btn btn-sm btn-outline-secondary rounded-circle p-1"
+              variant="icon"
+              size="xs"
               style={{ width: '30px', height: '30px' }}
               title="Sign Out"
             >
               <i className="bi bi-box-arrow-right" />
-            </button>
+            </GlassButton>
           </div>
         ) : (
           <Link
@@ -177,7 +190,7 @@ export const GlassDock: React.FC = () => {
             Sign In
           </Link>
         )}
-      </div>
+      </GlassSurface>
     </header>
   );
 };

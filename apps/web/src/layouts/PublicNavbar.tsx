@@ -1,284 +1,352 @@
 // ============================================================
-// CivicPulse Apple-Inspired Floating Liquid Glass Navbar
-// Top-Center Floating Pill + Location Switcher + Scroll Morphing + 3D Orb Glyph
+// Civiora Minimalistic Production-Grade Top Navbar
+// Single-Capsule <GlassSurface /> + <PillNav /> Navigation
+// Always includes Overview, Live Map, Report Issue, Contact & Command Center
 // ============================================================
 
 import React, { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useAuthStore } from '../stores/authStore';
 import { useLocationStore } from '../stores/locationStore';
-import { GlassSurface } from '../design-system/components';
+import { ROLE_LABELS } from '../config/roles';
+import { GlassSurface, GlassButton } from '../design-system/components';
+import { PillNav } from '../components/reactbits';
+import { NotificationCenter } from '../components/shared/NotificationCenter';
 
 export const PublicNavbar: React.FC = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, isAuthenticated, logout } = useAuthStore();
   const { selectedLocation, openLocationModal, openAuthGate } = useLocationStore();
 
   const [isScrolled, setIsScrolled] = useState(false);
-  const [hoveredPath, setHoveredPath] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   useEffect(() => {
     const handleScroll = () => {
-      setIsScrolled(window.scrollY > 30);
+      setIsScrolled(window.scrollY > 24);
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  useEffect(() => {
+    setMobileMenuOpen(false);
+    setProfileMenuOpen(false);
+  }, [location.pathname]);
+
   const navLinks = [
     { label: 'Overview', to: '/', icon: 'house-door' },
-    { label: 'Live City Map', to: '/live-map', icon: 'map', badge: '3D' },
-    { label: 'Report Issue', to: '/report', icon: 'megaphone' },
+    { label: 'Live Map', to: '/live-map', icon: 'map' },
+    { label: 'Report Issue', to: '/report', icon: 'megaphone', requiresAuth: true },
     { label: 'Contact', to: '/contact', icon: 'envelope' },
     { label: 'Command Center', to: '/dashboard', icon: 'speedometer2', requiresAuth: true },
   ];
 
-  const handleProtectedClick = (e: React.MouseEvent, to: string, requiresAuth?: boolean) => {
-    if (requiresAuth && !isAuthenticated) {
-      e.preventDefault();
-      openAuthGate('Please sign in to access the CivicPulse Command Center.', to);
+  const matchedIndex = navLinks.findIndex((item) =>
+    item.to === '/' ? location.pathname === '/' : location.pathname.startsWith(item.to),
+  );
+
+  const navigateItem = (link: (typeof navLinks)[number]) => {
+    if (link.requiresAuth && !isAuthenticated) {
+      openAuthGate(
+        link.to === '/report'
+          ? 'Please sign in to report and track municipal issues.'
+          : 'Please sign in to access the Civiora Command Center.',
+        link.to,
+      );
+      return;
     }
+    navigate(link.to);
   };
 
   const currentCity = selectedLocation?.name || selectedLocation?.city || 'Select Area';
 
   return (
     <header
-      className="fixed-top px-2 px-md-3 py-2 d-flex justify-content-center pointer-events-none"
+      className="fixed-top px-2 px-md-3 py-2 d-flex flex-column align-items-center pointer-events-none"
       style={{ zIndex: 1000 }}
     >
       <div
         className="pointer-events-auto"
         style={{
-          width: '100%',
-          maxWidth: isScrolled ? '1080px' : '1180px',
-          transition: 'all 0.35s cubic-bezier(0.16, 1, 0.3, 1)',
+          width: 'fit-content',
+          maxWidth: 'min(980px, calc(100vw - 20px))',
+          transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
         <GlassSurface
           tier="ultra"
-          depth="3d"
-          glow
-          className="d-flex align-items-center justify-content-between px-2 px-sm-3 px-md-4"
+          depth="subtle"
+          refraction
+          borderRadius={999}
+          distortionScale={-44}
+          displace={0.42}
+          backgroundOpacity={0.22}
+          width="auto"
+          className="d-flex align-items-center justify-content-between gap-2 gap-xl-3 px-3"
           style={{
-            height: isScrolled ? '54px' : '62px',
+            height: isScrolled ? '48px' : '52px',
             borderRadius: '999px',
+            overflow: 'visible',
+            background: isScrolled ? 'rgba(9, 23, 71, 0.56)' : 'rgba(9, 23, 71, 0.44)',
+            border: 'none',
             boxShadow: isScrolled
-              ? '0 20px 40px rgba(0, 0, 0, 0.6), 0 0 30px rgba(10, 132, 255, 0.2)'
-              : '0 12px 35px rgba(0, 0, 0, 0.4), 0 0 20px rgba(10, 132, 255, 0.15)',
-            transition: 'all 0.35s cubic-bezier(0.16, 1, 0.3, 1)',
+              ? '0 14px 36px -8px rgba(3, 8, 28, 0.72)'
+              : '0 10px 28px -8px rgba(3, 8, 28, 0.56)',
+            transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
           }}
         >
-          {/* ── LEFT: 3D Mini Hologram Orb & Brand ─────────────── */}
-          <Link to="/" className="d-flex align-items-center gap-2 text-decoration-none flex-shrink-0">
-            {/* Miniature Pulsating 3D Orb Glyph */}
+          {/* ── LEFT: Minimal Cosmic Brand ──────────────────────── */}
+          <Link to="/" className="d-flex align-items-center gap-2 text-decoration-none flex-shrink-0 pe-1">
             <div
               style={{
-                width: isScrolled ? '30px' : '34px',
-                height: isScrolled ? '30px' : '34px',
+                width: '26px',
+                height: '26px',
                 borderRadius: '50%',
-                background: 'radial-gradient(circle at 35% 35%, #9FC9FF 0%, #527FC7 60%, #050A14 100%)',
-                boxShadow: '0 0 16px rgba(159, 201, 255, 0.5), inset 0 1px 2px rgba(255, 255, 255, 0.6)',
+                background: 'radial-gradient(circle at 35% 35%, #7DB2FF 0%, #3B82F6 55%, #0D2C8E 100%)',
+                boxShadow: '0 0 12px rgba(59, 130, 246, 0.5), inset 0 1px 1px rgba(230, 240, 255, 0.55)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                position: 'relative',
-                transition: 'all 0.3s ease',
               }}
             >
               <div
                 style={{
-                  width: '6px',
-                  height: '6px',
+                  width: '5px',
+                  height: '5px',
                   borderRadius: '50%',
-                  backgroundColor: '#FFFFFF',
-                  boxShadow: '0 0 8px #9FC9FF',
+                  backgroundColor: '#E6F0FF',
                 }}
-                className="animate-pulse-glow"
               />
             </div>
 
-            <div>
-              <div className="d-flex align-items-center gap-1">
-                <span
-                  className="fw-extrabold tracking-tight d-block lh-1 text-white"
-                  style={{
-                    fontSize: isScrolled ? '0.95rem' : '1.1rem',
-                    letterSpacing: '-0.02em',
-                  }}
-                >
-                  CIVIORA
-                </span>
-                <span
-                  className="badge rounded-pill text-uppercase d-none d-sm-inline-block"
-                  style={{
-                    fontSize: '0.6rem',
-                    background: 'rgba(82, 127, 199, 0.2)',
-                    color: '#9FC9FF',
-                    border: '1px solid rgba(159, 201, 255, 0.3)',
-                    padding: '2px 6px',
-                  }}
-                >
-                  AI OS
-                </span>
-              </div>
-            </div>
+            <span
+              className="fw-bold tracking-tight text-white lh-1"
+              style={{ fontSize: '0.92rem', letterSpacing: '-0.02em' }}
+            >
+              CIVIORA
+            </span>
           </Link>
 
-          {/* ── CENTER: Fluid Active Indicator Navigation ───────── */}
-          <nav className="d-none d-lg-flex align-items-center gap-1 position-relative p-1">
-            {navLinks.map((link) => {
-              const isActive = location.pathname === link.to;
-              const isHovered = hoveredPath === link.to;
-
-              return (
-                <Link
-                  key={link.to}
-                  to={link.to}
-                  onClick={(e) => handleProtectedClick(e, link.to, link.requiresAuth)}
-                  onMouseEnter={() => setHoveredPath(link.to)}
-                  onMouseLeave={() => setHoveredPath(null)}
-                  className="position-relative d-flex align-items-center gap-2 px-3 py-1 text-decoration-none rounded-pill"
-                  style={{
-                    fontSize: '0.85rem',
-                    fontWeight: isActive ? 600 : 500,
-                    color: isActive ? '#FFFFFF' : 'var(--cp-text-secondary)',
-                    background: isActive
-                      ? 'radial-gradient(100% 100% at 50% 0%, rgba(82, 127, 199, 0.35) 0%, rgba(16, 33, 58, 0.6) 100%)'
-                      : isHovered
-                      ? 'rgba(255, 255, 255, 0.06)'
-                      : 'transparent',
-                    border: isActive
-                      ? '1px solid rgba(159, 201, 255, 0.35)'
-                      : '1px solid transparent',
-                    boxShadow: isActive
-                      ? 'inset 0 1px 1px 0 rgba(255, 255, 255, 0.35), 0 0 16px rgba(159, 201, 255, 0.22)'
-                      : 'none',
-                    transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-                  }}
-                >
-                  <i className={`bi bi-${link.icon}`} style={{ fontSize: '0.9rem' }} />
-                  <span>{link.label}</span>
-                  {link.badge && (
-                    <span
-                      style={{
-                        fontSize: '0.65rem',
-                        color: '#9FC9FF',
-                        fontWeight: 'bold',
-                      }}
-                    >
-                      {link.badge}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
-
-          {/* ── RIGHT: Location Switcher + Theme + Profile ──────── */}
-          <div className="d-flex align-items-center gap-1 gap-sm-2 flex-shrink-0">
-            {/* 📍 Active Location Capsule Switcher */}
-            <button
-              onClick={openLocationModal}
-              className="btn btn-sm d-flex align-items-center gap-1 gap-sm-2 rounded-pill px-2 px-sm-3 py-1"
-              style={{
-                background: selectedLocation
-                  ? 'rgba(82, 127, 199, 0.18)'
-                  : 'rgba(255, 159, 10, 0.18)',
-                border: `1px solid ${
-                  selectedLocation ? 'rgba(159, 201, 255, 0.35)' : 'rgba(255, 159, 10, 0.4)'
-                }`,
-                color: selectedLocation ? '#9FC9FF' : '#FF9F0A',
-                fontSize: '0.78rem',
-                fontWeight: 600,
-                maxWidth: 'clamp(90px, 26vw, 180px)',
-                transition: 'all 0.2s ease',
+          {/* ── CENTER: Royal Sapphire PillNav ──────────────────── */}
+          <div className="d-none d-lg-flex align-items-center justify-content-center flex-shrink-0">
+            <PillNav
+              ariaLabel="Primary navigation"
+              theme="dark"
+              layout="joined"
+              size="sm"
+              surface="none"
+              itemStyle="plain"
+              hoverEffect="glide"
+              indicator="pill"
+              collapse="never"
+              intro={false}
+              highlightColor="#3B82F6"
+              highlightTextColor="#E6F0FF"
+              textColor="#A9C5F5"
+              activeHref={navLinks[matchedIndex >= 0 ? matchedIndex : 0]?.to}
+              items={navLinks.map((link) => ({
+                label: link.label,
+                href: link.to,
+                icon: <i className={`bi bi-${link.icon}`} style={{ fontSize: '0.8rem' }} />,
+              }))}
+              onItemClick={(_pill, idx, event) => {
+                event.preventDefault();
+                const target = navLinks[idx];
+                if (target) navigateItem(target);
               }}
-              title="Click to switch active civic area or saved places"
-            >
-              <i className="bi bi-geo-alt-fill flex-shrink-0" style={{ fontSize: '0.8rem' }} />
-              <span className="text-truncate">{currentCity}</span>
-              <i className="bi bi-chevron-down flex-shrink-0 d-none d-sm-inline" style={{ fontSize: '0.65rem', opacity: 0.7 }} />
-            </button>
+            />
+          </div>
 
-            {/* User Session Profile / Sign In Capsule */}
+          {/* ── RIGHT: Compact Utility Controls ─────────────────── */}
+          <div className="d-flex align-items-center gap-1 gap-sm-2 flex-shrink-0 ps-1">
+            <GlassButton
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={openLocationModal}
+              className="text-nowrap px-2"
+              style={{
+                height: '30px',
+                maxWidth: '136px',
+                fontSize: '0.75rem',
+                color: selectedLocation ? '#E6F0FF' : '#FFB547',
+              }}
+              title="Click to switch active civic area"
+            >
+              <i className="bi bi-geo-alt-fill flex-shrink-0" style={{ fontSize: '0.72rem', color: '#7DB2FF' }} />
+              <span className="text-truncate">{currentCity}</span>
+            </GlassButton>
+
             {isAuthenticated ? (
-              <div className="d-flex align-items-center gap-1 flex-shrink-0">
-                <Link
-                  to="/dashboard"
-                  className="btn btn-sm rounded-pill px-2 py-1 d-flex align-items-center gap-2 text-decoration-none"
+              <div className="d-flex align-items-center gap-1 flex-shrink-0 position-relative">
+                <div className="d-none d-sm-block">
+                  <NotificationCenter />
+                </div>
+
+                <GlassButton
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  onClick={() => setProfileMenuOpen((v) => !v)}
+                  aria-expanded={profileMenuOpen}
+                  aria-label="Open user menu"
+                  className="text-nowrap px-2"
                   style={{
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid var(--cp-glass-border)',
-                    color: 'var(--cp-text-primary)',
-                    fontSize: '0.78rem',
+                    height: '30px',
+                    fontSize: '0.75rem',
                   }}
                 >
-                  <div
+                  <span
+                    className="rounded-circle d-inline-flex align-items-center justify-content-center fw-bold"
                     style={{
-                      width: '22px',
-                      height: '22px',
-                      borderRadius: '50%',
-                      background: 'rgba(82, 127, 199, 0.4)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '0.72rem',
-                      fontWeight: 'bold',
-                      color: '#9FC9FF',
+                      width: '20px',
+                      height: '20px',
+                      background: 'linear-gradient(135deg, #3B82F6, #0D2C8E)',
+                      fontSize: '0.68rem',
+                      color: '#E6F0FF',
                     }}
                   >
                     {user?.profile?.firstName?.[0] || 'U'}
-                  </div>
-                  <span className="d-none d-md-inline fw-semibold">
+                  </span>
+                  <span className="d-none d-xl-inline fw-semibold">
                     {user?.profile?.firstName || 'User'}
                   </span>
-                </Link>
+                  <i className="bi bi-chevron-down" style={{ fontSize: '0.6rem', opacity: 0.7 }} />
+                </GlassButton>
 
-                <button
-                  onClick={() => logout()}
-                  className="btn btn-sm rounded-circle p-1 text-secondary"
-                  title="Sign Out"
-                  style={{ width: '28px', height: '28px' }}
-                >
-                  <i className="bi bi-box-arrow-right fs-6" />
-                </button>
+                <AnimatePresence>
+                  {profileMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                      transition={{ duration: 0.16 }}
+                      className="position-absolute end-0 top-100 mt-2"
+                      style={{ width: 224, zIndex: 1100 }}
+                    >
+                      <GlassSurface tier="ultra" depth="3d" glow className="p-2" style={{ borderRadius: '16px' }}>
+                        <div className="px-2 py-2 border-bottom border-secondary border-opacity-25 mb-1">
+                          <div className="small fw-bold text-white text-truncate">
+                            {user?.profile?.firstName} {user?.profile?.lastName}
+                          </div>
+                          <div className="text-info" style={{ fontSize: '0.72rem' }}>
+                            {user?.role ? ROLE_LABELS[user.role] : 'Citizen'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-link text-light text-decoration-none w-100 text-start px-2 py-1 d-flex align-items-center gap-2"
+                          onClick={() => navigate('/dashboard')}
+                        >
+                          <i className="bi bi-speedometer2 text-info" />
+                          <span>Command Center</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-link text-light text-decoration-none w-100 text-start px-2 py-1 d-flex align-items-center gap-2"
+                          onClick={() => openLocationModal()}
+                        >
+                          <i className="bi bi-geo-alt text-primary" />
+                          <span>Switch Municipality Area</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-link text-danger text-decoration-none w-100 text-start px-2 py-1 d-flex align-items-center gap-2 mt-1 border-top border-secondary border-opacity-25 pt-2"
+                          onClick={async () => {
+                            await logout();
+                            navigate('/login');
+                          }}
+                        >
+                          <i className="bi bi-box-arrow-right" />
+                          <span>Sign Out</span>
+                        </button>
+                      </GlassSurface>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             ) : (
-              <div className="d-flex align-items-center gap-1 gap-sm-2 flex-shrink-0">
+              <div className="d-flex align-items-center gap-1 flex-shrink-0">
                 <Link to="/register" className="text-decoration-none d-none d-sm-inline-block">
-                  <button
-                    className="btn btn-sm rounded-pill px-2 px-sm-3 py-1 fw-semibold"
-                    style={{
-                      fontSize: '0.8rem',
-                      color: '#9FC9FF',
-                      background: 'rgba(82, 127, 199, 0.15)',
-                      border: '1px solid rgba(159, 201, 255, 0.35)',
-                      transition: 'all 0.2s ease',
-                    }}
-                  >
-                    <i className="bi bi-person-plus me-1" />
+                  <GlassButton variant="ice" size="xs">
                     Register
-                  </button>
+                  </GlassButton>
                 </Link>
                 <Link to="/login" className="text-decoration-none">
-                  <button
-                    className="btn btn-sm rounded-pill px-2 px-sm-3 py-1 fw-semibold text-white"
-                    style={{
-                      fontSize: '0.8rem',
-                      background: 'radial-gradient(100% 100% at 50% 0%, #6392DF 0%, #375994 100%)',
-                      border: '1px solid rgba(159, 201, 255, 0.45)',
-                      boxShadow: 'inset 0 1px 1px 0 rgba(255, 255, 255, 0.4), 0 0 16px rgba(82, 127, 199, 0.3)',
-                    }}
-                  >
+                  <GlassButton variant="primary" size="xs">
                     Sign In
-                  </button>
+                  </GlassButton>
                 </Link>
               </div>
             )}
+
+            <GlassButton
+              type="button"
+              variant="icon"
+              size="xs"
+              className="d-lg-none"
+              style={{ width: 30, height: 30 }}
+              aria-label="Toggle mobile navigation"
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((v) => !v)}
+            >
+              <i className={`bi ${mobileMenuOpen ? 'bi-x-lg' : 'bi-list'}`} />
+            </GlassButton>
           </div>
         </GlassSurface>
+
+        {/* ── RESPONSIVE MOBILE NAVIGATION DRAWER ─────────────── */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 8 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="d-lg-none"
+            >
+              <GlassSurface tier="ultra" depth="3d" glow className="p-3" style={{ borderRadius: '18px' }}>
+                <div className="d-flex flex-column gap-1">
+                  {navLinks.map((link) => {
+                    const isActive =
+                      link.to === '/' ? location.pathname === '/' : location.pathname.startsWith(link.to);
+                    return (
+                      <GlassButton
+                        key={link.to}
+                        type="button"
+                        variant={isActive ? 'primary' : 'ghost'}
+                        size="sm"
+                        onClick={() => navigateItem(link)}
+                        className="w-100 justify-content-start px-3 py-2"
+                        style={{ borderRadius: '12px' }}
+                      >
+                        <span className="d-flex align-items-center gap-2 small fw-semibold">
+                          <i className={`bi bi-${link.icon}`} />
+                          {link.label}
+                        </span>
+                      </GlassButton>
+                    );
+                  })}
+                  {!isAuthenticated && (
+                    <div className="d-flex gap-2 mt-2 pt-2 border-top border-secondary border-opacity-25">
+                      <Link to="/register" className="flex-grow-1 text-decoration-none">
+                        <GlassButton variant="ice" size="sm" className="w-100">Register</GlassButton>
+                      </Link>
+                      <Link to="/login" className="flex-grow-1 text-decoration-none">
+                        <GlassButton variant="primary" size="sm" className="w-100">Sign In</GlassButton>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              </GlassSurface>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </header>
   );

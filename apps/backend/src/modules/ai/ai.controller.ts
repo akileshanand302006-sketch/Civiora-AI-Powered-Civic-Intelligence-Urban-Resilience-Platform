@@ -1,25 +1,34 @@
 // ============================================================
 // Civiora AI Controller
-// Endpoints for Multimodal Image Analysis, Models Metadata,
-// and Semantic Duplicate Candidate Retrieval
+// Endpoints for Image Detection, Prediction Metadata, Feedback Queue & Similarity
 // ============================================================
 
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import { Types } from 'mongoose';
+import { z } from 'zod';
 import { aiService } from './ai.service.js';
+import { AIPredictionMetadata } from './aiPredictionMetadata.model.js';
 import { logger } from '../../utils/logger.js';
 
+const feedbackBodySchema = z.object({
+  predictionId: z.string().optional(),
+  reportId: z.string().optional(),
+  confirmedCategory: z.string().min(1).max(100),
+  source: z.enum(['citizen', 'moderator', 'officer', 'admin']).optional(),
+  notes: z.string().max(1000).optional(),
+});
+
+const reviewQueueBodySchema = z.object({
+  decision: z.enum(['approved_for_training', 'rejected']),
+  datasetSplitLock: z.enum(['train_candidate', 'excluded_from_eval']).optional(),
+  reviewNotes: z.string().max(1000).optional(),
+});
+
 export class AIController {
-  /**
-   * GET /api/v1/ai/models
-   * Returns readiness and metadata for all 5 model families.
-   */
   async getModelsStatus(_req: Request, res: Response): Promise<void> {
     try {
       const data = await aiService.getModelsMetadata();
-      res.status(200).json({
-        success: true,
-        data,
-      });
+      res.status(200).json({ success: true, data });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       logger.error(`Error fetching AI models status: ${msg}`);
@@ -31,10 +40,11 @@ export class AIController {
   }
 
   /**
-   * POST /api/v1/ai/analyze-image
-   * Accepts image file, runs 5-model pipeline, and saves inference in MongoDB Atlas.
+   * POST /api/v1/ai/analyze-image & POST /api/v1/ai/predict
+   * Validates upload, stores image securely, calls FastAPI /predict, persists immutable
+   * AIPredictionMetadata, and returns non-blocking fallback if AI is unavailable.
    */
-  async analyzeImage(req: Request, res: Response): Promise<void> {
+  async analyzeImage(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.file) {
         res.status(400).json({
@@ -44,61 +54,130 @@ export class AIController {
         return;
       }
 
-      // 1. Execute Unified 5-Model Multimodal Analysis
-      const analysis = await aiService.analyzeImageBuffer(
-        req.file.buffer,
-        req.file.originalname,
-        req.file.mimetype
-      );
+      const { incidentId, organizationId } = req.body || {};
+      const resolvedOrgId = req.user?.org || organizationId;
+      const resolvedUserId = req.user?.sub;
+      const includeSeg = req.body?.include_segmentation === 'true' || req.query?.include_segmentation === 'true';
 
-      if (!analysis.success || !analysis.data) {
-        res.status(502).json({
+      const analysis = await aiService.predictAndPersistImage({
+        buffer: req.file.buffer,
+        filename: req.file.originalname,
+        mimeType: req.file.mimetype,
+        organizationId: resolvedOrgId,
+        submittedBy: resolvedUserId,
+        reportId: incidentId,
+        includeSegmentation: includeSeg,
+      });
+
+      res.status(200).json({
+        success: true,
+        aiAvailable: analysis.aiAvailable ?? false,
+        fallback: analysis.fallback ?? false,
+        data: analysis.data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async submitFeedback(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parsed = feedbackBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
           success: false,
-          error: {
-            code: 'AI_INFERENCE_FAILED',
-            message: analysis.error || 'AI multimodal inference failed.',
-          },
+          error: { code: 'VALIDATION_ERROR', message: parsed.error.message },
         });
         return;
       }
 
-      // 2. Persist in MongoDB Atlas if incident / organization IDs provided
-      const { incidentId, organizationId, evidenceId } = req.body;
-      let savedInferenceId: string | null = null;
+      const roleSource =
+        req.user?.role === 'tenant_admin' || req.user?.role === 'system_admin'
+          ? 'admin'
+          : req.user?.role === 'officer' || req.user?.role === 'manager'
+          ? 'officer'
+          : 'citizen';
 
-      if (incidentId && organizationId) {
-        const doc = await aiService.saveInferenceToDatabase(
-          incidentId,
-          organizationId,
-          analysis.data,
-          evidenceId
-        );
-        if (doc) {
-          savedInferenceId = doc.id;
-        }
-      }
+      const result = await aiService.submitCategoryFeedback({
+        predictionId: parsed.data.predictionId,
+        reportId: parsed.data.reportId,
+        organizationId: req.user?.org,
+        actorId: req.user?.sub,
+        confirmedCategory: parsed.data.confirmedCategory,
+        source: parsed.data.source || roleSource,
+        notes: parsed.data.notes,
+      });
 
       res.status(200).json({
         success: true,
         data: {
-          ...analysis.data,
-          saved_inference_id: savedInferenceId,
+          predictionMetadata: result.predictionMetadata,
+          feedbackSampleId: result.feedbackSample?.id || null,
+          wasCorrected: result.wasCorrected,
         },
       });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logger.error(`AI analyzeImage handler error: ${msg}`);
-      res.status(500).json({
-        success: false,
-        error: { code: 'INTERNAL_AI_ERROR', message: msg },
-      });
+    } catch (err) {
+      next(err);
     }
   }
 
-  /**
-   * POST /api/v1/ai/find-similar-incidents
-   * Evaluates duplicate candidates using visual CLIP embeddings and geodesic proximity.
-   */
+  async getPredictionForReport(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const reportId = req.params.reportId as string;
+      if (!Types.ObjectId.isValid(reportId)) {
+        res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid reportId' } });
+        return;
+      }
+      const query: Record<string, unknown> = { reportId: new Types.ObjectId(reportId) };
+      if (req.user?.org && Types.ObjectId.isValid(req.user.org)) {
+        query.organizationId = new Types.ObjectId(req.user.org);
+      }
+      const doc = await AIPredictionMetadata.findOne(query).sort({ createdAt: -1 });
+      if (!doc) {
+        res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Prediction metadata not found' } });
+        return;
+      }
+      res.status(200).json({ success: true, data: doc });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async listFeedbackQueue(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const status = req.query.status as 'pending_review' | 'approved_for_training' | 'rejected' | undefined;
+      const limit = req.query.limit ? Number(req.query.limit) : 50;
+      const samples = await aiService.listFeedbackQueue(req.user!.org, status, limit);
+      res.status(200).json({ success: true, data: samples });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async reviewFeedbackSample(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parsed = reviewQueueBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: parsed.error.message },
+        });
+        return;
+      }
+      const updated = await aiService.reviewFeedbackSample({
+        sampleId: req.params.id as string,
+        organizationId: req.user!.org,
+        reviewerId: req.user!.sub,
+        decision: parsed.data.decision,
+        datasetSplitLock: parsed.data.datasetSplitLock,
+        reviewNotes: parsed.data.reviewNotes,
+      });
+      res.status(200).json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async findSimilarIncidents(req: Request, res: Response): Promise<void> {
     try {
       const {

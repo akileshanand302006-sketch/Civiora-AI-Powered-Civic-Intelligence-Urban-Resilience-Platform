@@ -5,7 +5,44 @@
 import { ROLES, type Role } from './roles';
 
 export const PERMISSIONS = {
-  // Incidents
+  // Part 5.2 Central Granular Permission Registry
+  USERS_READ: 'users:read',
+  USERS_MANAGE: 'users:manage',
+  ROLES_MANAGE: 'roles:manage',
+  TENANTS_MANAGE: 'tenants:manage',
+  DEPARTMENTS_MANAGE: 'departments:manage',
+
+  REPORTS_CREATE: 'reports:create',
+  REPORTS_READ_OWN: 'reports:read_own',
+  REPORTS_READ_DEPARTMENT: 'reports:read_department',
+  REPORTS_READ_TENANT: 'reports:read_tenant',
+  REPORTS_VERIFY: 'reports:verify',
+  REPORTS_MODERATE: 'reports:moderate',
+  REPORTS_EXPORT: 'reports:export',
+
+  JOBS_READ_ASSIGNED: 'jobs:read_assigned',
+  JOBS_READ_DEPARTMENT: 'jobs:read_department',
+  JOBS_ASSIGN: 'jobs:assign',
+  JOBS_REASSIGN: 'jobs:reassign',
+  JOBS_ACCEPT: 'jobs:accept',
+  JOBS_DECLINE: 'jobs:decline',
+  JOBS_START: 'jobs:start',
+  JOBS_PAUSE: 'jobs:pause',
+  JOBS_RESUME: 'jobs:resume',
+  JOBS_BLOCK: 'jobs:block',
+  JOBS_UPDATE_PROGRESS: 'jobs:update_progress',
+  JOBS_SUBMIT_COMPLETION: 'jobs:submit_completion',
+  JOBS_REVIEW_COMPLETION: 'jobs:review_completion',
+  JOBS_REOPEN: 'jobs:reopen',
+  JOBS_CANCEL: 'jobs:cancel',
+
+  ANALYTICS_READ: 'analytics:read',
+  AUDIT_READ: 'audit:read',
+  EMERGENCY_MANAGE: 'emergency:manage',
+  AI_MANAGE: 'ai:manage',
+  NOTIFICATIONS_READ: 'notifications:read',
+
+  // Legacy aliases retained for full compatibility with existing modules & tests
   INCIDENT_CREATE: 'incident:create',
   INCIDENT_READ_OWN: 'incident:read:own',
   INCIDENT_READ_DEPT: 'incident:read:dept',
@@ -17,58 +54,48 @@ export const PERMISSIONS = {
   INCIDENT_RESOLVE: 'incident:resolve',
   INCIDENT_REJECT: 'incident:reject',
 
-  // Assignments
   ASSIGNMENT_ACCEPT: 'assignment:accept',
   ASSIGNMENT_MANAGE: 'assignment:manage',
 
-  // Evidence
   EVIDENCE_UPLOAD: 'evidence:upload',
   EVIDENCE_REVIEW: 'evidence:review',
 
-  // Verification
   VERIFICATION_VOTE: 'verification:vote',
   VERIFICATION_MANAGE: 'verification:manage',
 
-  // Emergency
   EMERGENCY_CREATE: 'emergency:create',
-  EMERGENCY_MANAGE: 'emergency:manage',
 
-  // Users
   USER_READ_SELF: 'user:read:self',
   USER_MANAGE: 'user:manage',
 
-  // Organization
   DEPARTMENT_MANAGE: 'department:manage',
   ORG_MANAGE: 'org:manage',
   TENANT_MANAGE: 'tenant:manage',
 
-  // SLA
   SLA_MANAGE: 'sla:manage',
 
-  // Analytics
   ANALYTICS_VIEW: 'analytics:view',
   ANALYTICS_EXPORT: 'analytics:export',
 
-  // Audit & Security
   AUDIT_VIEW: 'audit:view',
   SECURITY_VIEW: 'security:view',
   SECURITY_MANAGE: 'security:manage',
 
-  // AI
   AI_CONFIGURE: 'ai:configure',
-
-  // Moderation
   MODERATION_MANAGE: 'moderation:manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
 /**
- * Default permissions for each role.
- * These are the baseline; tenant admins can customize per-organization.
+ * Strict least-privilege baseline permissions for each role.
+ * Effective permissions are computed on the backend (never supplied by client).
  */
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   [ROLES.CITIZEN]: [
+    PERMISSIONS.REPORTS_CREATE,
+    PERMISSIONS.REPORTS_READ_OWN,
+    PERMISSIONS.NOTIFICATIONS_READ,
     PERMISSIONS.INCIDENT_CREATE,
     PERMISSIONS.INCIDENT_READ_OWN,
     PERMISSIONS.INCIDENT_UPDATE_OWN,
@@ -79,40 +106,61 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ],
 
   [ROLES.FIELD_WORKER]: [
+    PERMISSIONS.JOBS_READ_ASSIGNED,
+    PERMISSIONS.JOBS_ACCEPT,
+    PERMISSIONS.JOBS_DECLINE,
+    PERMISSIONS.JOBS_START,
+    PERMISSIONS.JOBS_PAUSE,
+    PERMISSIONS.JOBS_RESUME,
+    PERMISSIONS.JOBS_BLOCK,
+    PERMISSIONS.JOBS_UPDATE_PROGRESS,
+    PERMISSIONS.JOBS_SUBMIT_COMPLETION,
+    PERMISSIONS.REPORTS_CREATE,
+    PERMISSIONS.REPORTS_READ_OWN,
+    PERMISSIONS.NOTIFICATIONS_READ,
+    PERMISSIONS.ASSIGNMENT_ACCEPT,
     PERMISSIONS.INCIDENT_CREATE,
     PERMISSIONS.INCIDENT_READ_OWN,
-    PERMISSIONS.INCIDENT_READ_DEPT,
-    PERMISSIONS.INCIDENT_ESCALATE,
-    PERMISSIONS.INCIDENT_RESOLVE,
-    PERMISSIONS.ASSIGNMENT_ACCEPT,
     PERMISSIONS.EVIDENCE_UPLOAD,
-    PERMISSIONS.VERIFICATION_VOTE,
-    PERMISSIONS.EMERGENCY_CREATE,
     PERMISSIONS.USER_READ_SELF,
   ],
 
   [ROLES.OFFICER]: [
+    PERMISSIONS.REPORTS_CREATE,
+    PERMISSIONS.REPORTS_READ_DEPARTMENT,
+    PERMISSIONS.REPORTS_VERIFY,
+    PERMISSIONS.JOBS_READ_DEPARTMENT,
+    PERMISSIONS.ANALYTICS_READ,
+    PERMISSIONS.NOTIFICATIONS_READ,
     PERMISSIONS.INCIDENT_CREATE,
     PERMISSIONS.INCIDENT_READ_OWN,
     PERMISSIONS.INCIDENT_READ_DEPT,
     PERMISSIONS.INCIDENT_TRIAGE,
-    PERMISSIONS.INCIDENT_ASSIGN,
     PERMISSIONS.INCIDENT_ESCALATE,
-    PERMISSIONS.INCIDENT_RESOLVE,
-    PERMISSIONS.INCIDENT_REJECT,
-    PERMISSIONS.ASSIGNMENT_MANAGE,
     PERMISSIONS.EVIDENCE_UPLOAD,
     PERMISSIONS.EVIDENCE_REVIEW,
-    PERMISSIONS.EMERGENCY_CREATE,
     PERMISSIONS.USER_READ_SELF,
     PERMISSIONS.ANALYTICS_VIEW,
   ],
 
   [ROLES.MANAGER]: [
+    PERMISSIONS.USERS_READ,
+    PERMISSIONS.DEPARTMENTS_MANAGE,
+    PERMISSIONS.REPORTS_CREATE,
+    PERMISSIONS.REPORTS_READ_DEPARTMENT,
+    PERMISSIONS.REPORTS_VERIFY,
+    PERMISSIONS.REPORTS_EXPORT,
+    PERMISSIONS.JOBS_READ_DEPARTMENT,
+    PERMISSIONS.JOBS_ASSIGN,
+    PERMISSIONS.JOBS_REASSIGN,
+    PERMISSIONS.JOBS_REVIEW_COMPLETION,
+    PERMISSIONS.JOBS_REOPEN,
+    PERMISSIONS.JOBS_CANCEL,
+    PERMISSIONS.ANALYTICS_READ,
+    PERMISSIONS.NOTIFICATIONS_READ,
     PERMISSIONS.INCIDENT_CREATE,
     PERMISSIONS.INCIDENT_READ_OWN,
     PERMISSIONS.INCIDENT_READ_DEPT,
-    PERMISSIONS.INCIDENT_READ_ALL,
     PERMISSIONS.INCIDENT_TRIAGE,
     PERMISSIONS.INCIDENT_ASSIGN,
     PERMISSIONS.INCIDENT_ESCALATE,
@@ -120,7 +168,6 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     PERMISSIONS.INCIDENT_REJECT,
     PERMISSIONS.ASSIGNMENT_MANAGE,
     PERMISSIONS.EVIDENCE_REVIEW,
-    PERMISSIONS.EMERGENCY_CREATE,
     PERMISSIONS.USER_READ_SELF,
     PERMISSIONS.DEPARTMENT_MANAGE,
     PERMISSIONS.SLA_MANAGE,
@@ -129,24 +176,29 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ],
 
   [ROLES.EMERGENCY_OPERATOR]: [
+    PERMISSIONS.EMERGENCY_MANAGE,
+    PERMISSIONS.EMERGENCY_CREATE,
+    PERMISSIONS.REPORTS_CREATE,
+    PERMISSIONS.REPORTS_READ_TENANT,
+    PERMISSIONS.REPORTS_VERIFY,
+    PERMISSIONS.REPORTS_EXPORT,
+    PERMISSIONS.JOBS_READ_DEPARTMENT,
+    PERMISSIONS.ANALYTICS_READ,
+    PERMISSIONS.NOTIFICATIONS_READ,
     PERMISSIONS.INCIDENT_CREATE,
-    PERMISSIONS.INCIDENT_READ_OWN,
     PERMISSIONS.INCIDENT_READ_DEPT,
     PERMISSIONS.INCIDENT_READ_ALL,
     PERMISSIONS.INCIDENT_TRIAGE,
-    PERMISSIONS.INCIDENT_ASSIGN,
     PERMISSIONS.INCIDENT_ESCALATE,
-    PERMISSIONS.ASSIGNMENT_MANAGE,
-    PERMISSIONS.EVIDENCE_UPLOAD,
-    PERMISSIONS.EMERGENCY_CREATE,
-    PERMISSIONS.EMERGENCY_MANAGE,
     PERMISSIONS.USER_READ_SELF,
     PERMISSIONS.ANALYTICS_VIEW,
   ],
 
   [ROLES.MODERATOR]: [
-    PERMISSIONS.INCIDENT_CREATE,
-    PERMISSIONS.INCIDENT_READ_OWN,
+    PERMISSIONS.REPORTS_READ_TENANT,
+    PERMISSIONS.REPORTS_VERIFY,
+    PERMISSIONS.REPORTS_MODERATE,
+    PERMISSIONS.NOTIFICATIONS_READ,
     PERMISSIONS.INCIDENT_READ_DEPT,
     PERMISSIONS.INCIDENT_READ_ALL,
     PERMISSIONS.INCIDENT_REJECT,
@@ -156,6 +208,25 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ],
 
   [ROLES.TENANT_ADMIN]: [
+    PERMISSIONS.USERS_READ,
+    PERMISSIONS.USERS_MANAGE,
+    PERMISSIONS.ROLES_MANAGE,
+    PERMISSIONS.DEPARTMENTS_MANAGE,
+    PERMISSIONS.REPORTS_CREATE,
+    PERMISSIONS.REPORTS_READ_TENANT,
+    PERMISSIONS.REPORTS_VERIFY,
+    PERMISSIONS.REPORTS_MODERATE,
+    PERMISSIONS.REPORTS_EXPORT,
+    PERMISSIONS.JOBS_READ_DEPARTMENT,
+    PERMISSIONS.JOBS_ASSIGN,
+    PERMISSIONS.JOBS_REASSIGN,
+    PERMISSIONS.JOBS_REVIEW_COMPLETION,
+    PERMISSIONS.JOBS_REOPEN,
+    PERMISSIONS.JOBS_CANCEL,
+    PERMISSIONS.ANALYTICS_READ,
+    PERMISSIONS.AUDIT_READ,
+    PERMISSIONS.EMERGENCY_MANAGE,
+    PERMISSIONS.NOTIFICATIONS_READ,
     PERMISSIONS.INCIDENT_CREATE,
     PERMISSIONS.INCIDENT_READ_OWN,
     PERMISSIONS.INCIDENT_READ_DEPT,
@@ -169,12 +240,10 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     PERMISSIONS.EVIDENCE_REVIEW,
     PERMISSIONS.VERIFICATION_MANAGE,
     PERMISSIONS.EMERGENCY_CREATE,
-    PERMISSIONS.EMERGENCY_MANAGE,
     PERMISSIONS.USER_READ_SELF,
     PERMISSIONS.USER_MANAGE,
     PERMISSIONS.DEPARTMENT_MANAGE,
     PERMISSIONS.ORG_MANAGE,
-    PERMISSIONS.TENANT_MANAGE,
     PERMISSIONS.SLA_MANAGE,
     PERMISSIONS.ANALYTICS_VIEW,
     PERMISSIONS.ANALYTICS_EXPORT,
@@ -183,6 +252,29 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ],
 
   [ROLES.SYSTEM_ADMIN]: [
+    PERMISSIONS.USERS_READ,
+    PERMISSIONS.USERS_MANAGE,
+    PERMISSIONS.ROLES_MANAGE,
+    PERMISSIONS.TENANTS_MANAGE,
+    PERMISSIONS.DEPARTMENTS_MANAGE,
+    PERMISSIONS.REPORTS_CREATE,
+    PERMISSIONS.REPORTS_READ_OWN,
+    PERMISSIONS.REPORTS_READ_DEPARTMENT,
+    PERMISSIONS.REPORTS_READ_TENANT,
+    PERMISSIONS.REPORTS_VERIFY,
+    PERMISSIONS.REPORTS_MODERATE,
+    PERMISSIONS.REPORTS_EXPORT,
+    PERMISSIONS.JOBS_READ_DEPARTMENT,
+    PERMISSIONS.JOBS_ASSIGN,
+    PERMISSIONS.JOBS_REASSIGN,
+    PERMISSIONS.JOBS_REVIEW_COMPLETION,
+    PERMISSIONS.JOBS_REOPEN,
+    PERMISSIONS.JOBS_CANCEL,
+    PERMISSIONS.ANALYTICS_READ,
+    PERMISSIONS.AUDIT_READ,
+    PERMISSIONS.EMERGENCY_MANAGE,
+    PERMISSIONS.AI_MANAGE,
+    PERMISSIONS.NOTIFICATIONS_READ,
     PERMISSIONS.INCIDENT_CREATE,
     PERMISSIONS.INCIDENT_READ_OWN,
     PERMISSIONS.INCIDENT_READ_DEPT,
@@ -196,7 +288,6 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     PERMISSIONS.EVIDENCE_REVIEW,
     PERMISSIONS.VERIFICATION_MANAGE,
     PERMISSIONS.EMERGENCY_CREATE,
-    PERMISSIONS.EMERGENCY_MANAGE,
     PERMISSIONS.USER_READ_SELF,
     PERMISSIONS.USER_MANAGE,
     PERMISSIONS.DEPARTMENT_MANAGE,
@@ -213,8 +304,13 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ],
 
   [ROLES.SECURITY_AUDITOR]: [
-    PERMISSIONS.INCIDENT_READ_OWN,
-    PERMISSIONS.INCIDENT_READ_DEPT,
+    PERMISSIONS.USERS_READ,
+    PERMISSIONS.REPORTS_READ_TENANT,
+    PERMISSIONS.JOBS_READ_DEPARTMENT,
+    PERMISSIONS.REPORTS_EXPORT,
+    PERMISSIONS.ANALYTICS_READ,
+    PERMISSIONS.AUDIT_READ,
+    PERMISSIONS.NOTIFICATIONS_READ,
     PERMISSIONS.INCIDENT_READ_ALL,
     PERMISSIONS.EVIDENCE_REVIEW,
     PERMISSIONS.USER_READ_SELF,
@@ -225,17 +321,47 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ],
 };
 
-/** Check if a role has a specific permission */
-export function hasPermission(role: Role, permission: Permission): boolean {
-  return ROLE_PERMISSIONS[role]?.includes(permission) ?? false;
+/** Compute effective permission list by combining baseline role grants and server-delegated grants. */
+export function resolveEffectivePermissions(
+  role: Role,
+  delegatedPermissions: readonly string[] = []
+): Permission[] {
+  const base = ROLE_PERMISSIONS[role] ?? [];
+  if (!delegatedPermissions.length) return [...base];
+  const validSet = new Set<string>(Object.values(PERMISSIONS));
+  const merged = new Set<Permission>(base);
+  for (const grant of delegatedPermissions) {
+    if (validSet.has(grant)) {
+      merged.add(grant as Permission);
+    }
+  }
+  return Array.from(merged);
 }
 
-/** Check if a role has ALL of the specified permissions */
-export function hasAllPermissions(role: Role, permissions: Permission[]): boolean {
-  return permissions.every((p) => hasPermission(role, p));
+/** Check if a role (plus optional server-delegated permissions) has a specific permission */
+export function hasPermission(
+  role: Role,
+  permission: Permission,
+  delegatedPermissions: readonly string[] = []
+): boolean {
+  if (ROLE_PERMISSIONS[role]?.includes(permission)) return true;
+  return delegatedPermissions.includes(permission);
 }
 
-/** Check if a role has ANY of the specified permissions */
-export function hasAnyPermission(role: Role, permissions: Permission[]): boolean {
-  return permissions.some((p) => hasPermission(role, p));
+/** Check if a role (plus optional server-delegated permissions) has ALL specified permissions */
+export function hasAllPermissions(
+  role: Role,
+  permissions: Permission[],
+  delegatedPermissions: readonly string[] = []
+): boolean {
+  return permissions.every((p) => hasPermission(role, p, delegatedPermissions));
+}
+
+/** Check if a role (plus optional server-delegated permissions) has ANY specified permission */
+export function hasAnyPermission(
+  role: Role,
+  permissions: Permission[],
+  delegatedPermissions: readonly string[] = []
+): boolean {
+  return permissions.some((p) => hasPermission(role, p, delegatedPermissions));
 }

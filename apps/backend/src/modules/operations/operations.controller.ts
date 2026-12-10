@@ -3,34 +3,36 @@
 // ============================================================
 
 import type { Request, Response, NextFunction } from 'express';
+import { Types } from 'mongoose';
 import { Assignment, type AssignmentStatus } from './assignment.model.js';
 import { SLAPolicy } from './sla.model.js';
 import { WorkerAvailability } from './workerAvailability.model.js';
 import { Incident } from '../incidents/incident.model.js';
-import { IncidentEvent } from '../incidents/incidentEvent.model.js';
+import { assignJob } from './jobLifecycle.service.js';
+import { recordAuditLog } from '../security/audit.service.js';
 
 export async function getAssignments(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const user = (req as any).user;
-    const orgId = user?.org || user?.organizationId || req.organizationId;
-    const userId = user?.sub || user?.userId;
+    const user = req.user!;
+    const orgId = user.org || req.organizationId;
     const filter: Record<string, any> = {};
-    if (orgId) filter.organizationId = orgId;
+    if (orgId && user.role !== 'system_admin') filter.organizationId = new Types.ObjectId(orgId);
 
-    // Field workers only see their assigned work orders
-    if (user?.role === 'field_worker') {
-      filter.assignedTo = userId;
+    if (user.role === 'field_worker') {
+      filter.assignedTo = new Types.ObjectId(user.sub);
+    } else if ((user.role === 'manager' || user.role === 'officer') && user.departmentId) {
+      filter.departmentId = new Types.ObjectId(user.departmentId);
     }
 
-    if (req.query.status) {
-      filter.status = req.query.status;
-    }
+    if (req.query.status) filter.status = req.query.status;
+    if (req.query.jobStatus) filter.jobStatus = req.query.jobStatus;
 
     const assignments = await Assignment.find(filter)
-      .populate('incidentId', 'incidentNumber title category location risk priority isEmergency')
-      .populate('assignedTo', 'profile email')
+      .populate('incidentId', 'incidentNumber title category location risk priority isEmergency status departmentId')
+      .populate('assignedTo', 'profile email role')
+      .populate('departmentId', 'name code')
       .sort({ createdAt: -1 })
-      .limit(50);
+      .limit(100);
 
     res.json({ success: true, data: assignments });
   } catch (err) {
@@ -40,55 +42,16 @@ export async function getAssignments(req: Request, res: Response, next: NextFunc
 
 export async function createAssignment(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const user = (req as any).user;
-    const orgId = user?.org || user?.organizationId || req.organizationId;
-    const userId = user?.sub || user?.userId;
-    const { incidentId, assignedTo, priority, notes, slaDeadlineMinutes } = req.body;
+    const { incidentId, assignedTo, departmentId, priority, notes, dueAt, slaDeadlineMinutes } = req.body;
+    const computedDueAt =
+      dueAt || (slaDeadlineMinutes ? new Date(Date.now() + Number(slaDeadlineMinutes) * 60 * 1000).toISOString() : undefined);
 
-    const query: Record<string, any> = { _id: incidentId };
-    if (orgId && user?.role !== 'system_admin') query.organizationId = orgId;
-
-    const incident = await Incident.findOne(query);
-    if (!incident) {
-      res.status(404).json({ success: false, error: { code: 'INCIDENT_NOT_FOUND', message: 'Incident not found' } });
-      return;
-    }
-
-    const deadline = slaDeadlineMinutes
-      ? new Date(Date.now() + slaDeadlineMinutes * 60 * 1000)
-      : new Date(Date.now() + 4 * 60 * 60 * 1000); // 4 hours default
-
-    const assignment = await Assignment.create({
-      organizationId: incident.organizationId || orgId,
-      incidentId,
-      assignedTo,
-      assignedBy: userId,
-      priority: priority || incident.priority || 'medium',
-      notes: notes || '',
-      slaDeadline: deadline,
-      status: 'assigned',
-      timeline: [
-        {
-          status: 'assigned',
-          timestamp: new Date(),
-          notes: 'Dispatched from municipal command center',
-        },
-      ],
-    });
-
-    // Update incident status and assignedTo
-    incident.status = 'assigned' as any;
-    incident.assignedTo = assignedTo;
-    await incident.save();
-
-    // Log incident event
-    await IncidentEvent.create({
-      incidentId,
-      organizationId: incident.organizationId || orgId,
-      actorId: userId,
-      action: 'ASSIGNED',
-      toStatus: 'assigned',
-      notes: `Assigned to field worker ID: ${assignedTo}`,
+    const assignment = await assignJob(req.user!, String(incidentId), {
+      workerId: String(assignedTo),
+      departmentId,
+      priority,
+      dueAt: computedDueAt,
+      reason: notes,
     });
 
     res.status(201).json({ success: true, data: assignment });
@@ -99,7 +62,7 @@ export async function createAssignment(req: Request, res: Response, next: NextFu
 
 export async function updateAssignmentStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const user = (req as any).user;
+    const user = req.user!;
     const { id } = req.params;
     const { status, notes, coordinates, resolutionProofHash } = req.body;
 
@@ -109,14 +72,65 @@ export async function updateAssignmentStatus(req: Request, res: Response, next: 
       return;
     }
 
-    assignment.status = status as AssignmentStatus;
+    // Strict lifecycle guard: prohibit generic status shortcuts from bypassing dedicated endpoints
+    if (status === 'completed' || status === 'resolved') {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN',
+          message:
+            user.role === 'field_worker'
+              ? 'Field workers cannot mark assignments completed directly; submit completion via /worker/jobs/:jobId/submit-completion.'
+              : 'Use /manager/jobs/:jobId/approve-completion after reviewing a valid worker completion submission.',
+        },
+      });
+      return;
+    }
+
+    const legacyToJobStatus: Record<string, string> = {
+      assigned: 'ASSIGNED',
+      accepted: 'ACCEPTED',
+      en_route: 'IN_PROGRESS',
+      on_site: 'IN_PROGRESS',
+      in_progress: 'IN_PROGRESS',
+      evidence_submitted: 'COMPLETION_SUBMITTED',
+      verification: 'COMPLETION_SUBMITTED',
+      rejected: 'REWORK_REQUIRED',
+      reassigned: 'ASSIGNED',
+    };
+
+    const targetJobStatus = status ? legacyToJobStatus[status] : undefined;
+    if (status && !targetJobStatus) {
+      res.status(409).json({
+        success: false,
+        error: { code: 'INVALID_TRANSITION', message: `Use dedicated lifecycle endpoints instead of generic status '${status}'.` },
+      });
+      return;
+    }
+
+    if (targetJobStatus && targetJobStatus !== assignment.jobStatus) {
+      const { validateJobTransition } = await import('./jobLifecycle.service.js');
+      validateJobTransition(assignment.jobStatus, targetJobStatus as any);
+      if (targetJobStatus === 'COMPLETION_SUBMITTED' && !assignment.completionSubmission?.workSummary) {
+        res.status(409).json({
+          success: false,
+          error: { code: 'SUBMISSION_REQUIRED', message: 'Submit completion via /worker/jobs/:jobId/submit-completion.' },
+        });
+        return;
+      }
+      assignment.jobStatus = targetJobStatus as any;
+    }
+
+    if (status) {
+      assignment.status = status as AssignmentStatus;
+    }
     if (notes) assignment.notes = notes;
     if (resolutionProofHash) assignment.resolutionProofHash = resolutionProofHash;
 
     const timelineEntry: any = {
-      status,
+      status: status || assignment.status,
       timestamp: new Date(),
-      performedBy: user?.sub,
+      performedBy: user.sub,
       notes,
     };
 
@@ -130,16 +144,24 @@ export async function updateAssignmentStatus(req: Request, res: Response, next: 
     }
 
     assignment.timeline.push(timelineEntry);
+    await assignment.save();
 
-    if (status === 'completed') {
-      assignment.completedAt = new Date();
-      // Sync completion to incident
-      await Incident.findByIdAndUpdate(assignment.incidentId, {
-        status: 'in_progress',
-      });
+    if (status === 'evidence_submitted' || status === 'verification') {
+      await Incident.findByIdAndUpdate(assignment.incidentId, { status: 'awaiting_verification' });
+    } else if (status === 'in_progress' || status === 'accepted') {
+      await Incident.findByIdAndUpdate(assignment.incidentId, { status });
     }
 
-    await assignment.save();
+    await recordAuditLog({
+      organizationId: assignment.organizationId,
+      userId: user.sub,
+      actorRole: user.role,
+      action: 'ASSIGNMENT_STATUS_UPDATED',
+      resource: 'assignment',
+      resourceId: assignment._id.toString(),
+      after: { status: assignment.status, jobStatus: assignment.jobStatus },
+      reason: notes,
+    });
 
     res.json({ success: true, data: assignment });
   } catch (err) {
@@ -149,11 +171,60 @@ export async function updateAssignmentStatus(req: Request, res: Response, next: 
 
 export async function getSLAPolicies(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const orgId = (req as any).user?.org || (req as any).user?.organizationId || req.organizationId;
+    const orgId = req.user?.org || req.organizationId;
     const filter: Record<string, any> = { isActive: true };
-    if (orgId) filter.organizationId = orgId;
-    const policies = await SLAPolicy.find(filter);
+    if (orgId && req.user?.role !== 'system_admin') filter.organizationId = new Types.ObjectId(orgId);
+    const policies = await SLAPolicy.find(filter).sort({ priority: 1 });
     res.json({ success: true, data: policies });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function upsertSLAPolicy(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const actor = req.user!;
+    const { id, name, category, priority, isEmergency, responseTimeMinutes, resolutionTimeMinutes } = req.body;
+    const orgId = new Types.ObjectId(actor.org);
+
+    const policy = id
+      ? await SLAPolicy.findOneAndUpdate(
+          { _id: id, ...(actor.role !== 'system_admin' ? { organizationId: orgId } : {}) },
+          {
+            $set: {
+              ...(name ? { name } : {}),
+              ...(category ? { category } : {}),
+              ...(priority ? { priority } : {}),
+              ...(typeof isEmergency === 'boolean' ? { isEmergency } : {}),
+              ...(responseTimeMinutes ? { responseTimeMinutes: Number(responseTimeMinutes) } : {}),
+              ...(resolutionTimeMinutes ? { resolutionTimeMinutes: Number(resolutionTimeMinutes) } : {}),
+            },
+          },
+          { new: true },
+        )
+      : await SLAPolicy.create({
+          organizationId: orgId,
+          name: name || `${category || 'general'}_${priority || 'medium'}`,
+          category: category || 'other',
+          priority: priority || 'medium',
+          isEmergency: Boolean(isEmergency),
+          responseTimeMinutes: Number(responseTimeMinutes || 60),
+          resolutionTimeMinutes: Number(resolutionTimeMinutes || 1440),
+          escalationRules: [],
+          isActive: true,
+        });
+
+    await recordAuditLog({
+      organizationId: orgId,
+      userId: actor.sub,
+      actorRole: actor.role,
+      action: 'SLA_POLICY_UPDATED',
+      resource: 'sla_policy',
+      resourceId: policy?._id?.toString(),
+      after: { name, category, priority, responseTimeMinutes, resolutionTimeMinutes },
+    });
+
+    res.status(id ? 200 : 201).json({ success: true, data: policy });
   } catch (err) {
     next(err);
   }

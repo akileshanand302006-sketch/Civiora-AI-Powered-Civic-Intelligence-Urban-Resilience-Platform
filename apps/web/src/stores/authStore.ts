@@ -1,19 +1,27 @@
-// ============================================================
-// Auth Store (Zustand)
-// ============================================================
-
 import { create } from 'zustand';
-import { api } from '../services/api';
+import {
+  api,
+  clearAllStoredAuth,
+  getStoredAccessToken,
+  getStoredRefreshToken,
+  getStoredUserJson,
+} from '../services/api';
+import { resetSocket } from '../services/socketService';
 import type { User } from '@civicpulse/shared';
 
+export interface AuthUser extends User {
+  effectivePermissions?: string[];
+}
+
 interface AuthState {
-  user: User | null;
+  user: AuthUser | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (userData: User, token: string, refreshToken?: string) => void;
+  login: (userData: AuthUser, token: string, refreshToken?: string, rememberMe?: boolean) => void;
   logout: () => Promise<void>;
-  updateUser: (userData: Partial<User>) => void;
+  clearSessionState: () => void;
+  updateUser: (userData: Partial<AuthUser>) => void;
   initialize: () => Promise<void>;
 }
 
@@ -23,61 +31,80 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   isLoading: true,
 
-  login: (userData: User, token: string, refreshToken?: string) => {
-    localStorage.setItem('cp_access_token', token);
+  login: (userData: AuthUser, token: string, refreshToken?: string, rememberMe = true) => {
+    clearAllStoredAuth();
+    const storage = rememberMe ? localStorage : sessionStorage;
+    storage.setItem('cp_access_token', token);
     if (refreshToken) {
-      localStorage.setItem('cp_refresh_token', refreshToken);
+      storage.setItem('cp_refresh_token', refreshToken);
     }
-    localStorage.setItem('cp_user', JSON.stringify(userData));
+    storage.setItem('cp_user', JSON.stringify(userData));
+    resetSocket();
     set({ user: userData, token, isAuthenticated: true, isLoading: false });
+  },
+
+  clearSessionState: () => {
+    clearAllStoredAuth();
+    resetSocket();
+    set({ user: null, token: null, isAuthenticated: false, isLoading: false });
   },
 
   logout: async () => {
     try {
-      const refreshToken = localStorage.getItem('cp_refresh_token');
-      if (refreshToken) {
-        await api.post('/auth/logout', { refreshToken }).catch(() => {});
-      }
+      const refreshToken = getStoredRefreshToken();
+      await api.post('/auth/logout', refreshToken ? { refreshToken } : {}).catch(() => {});
     } finally {
-      localStorage.removeItem('cp_access_token');
-      localStorage.removeItem('cp_refresh_token');
-      localStorage.removeItem('cp_user');
-      set({ user: null, token: null, isAuthenticated: false, isLoading: false });
+      get().clearSessionState();
     }
   },
 
-  updateUser: (userData: Partial<User>) => {
+  updateUser: (userData: Partial<AuthUser>) => {
     const current = get().user;
     if (current) {
       const updated = { ...current, ...userData };
-      localStorage.setItem('cp_user', JSON.stringify(updated));
+      const storage = sessionStorage.getItem('cp_access_token') ? sessionStorage : localStorage;
+      storage.setItem('cp_user', JSON.stringify(updated));
       set({ user: updated });
     }
   },
 
   initialize: async () => {
-    const token = localStorage.getItem('cp_access_token');
-    const storedUser = localStorage.getItem('cp_user');
+    const token = getStoredAccessToken();
+    const storedUser = getStoredUserJson();
 
     if (token && storedUser) {
       try {
-        const user = JSON.parse(storedUser) as User;
+        const user = JSON.parse(storedUser) as AuthUser;
         set({ user, token, isAuthenticated: true, isLoading: false });
-
-        // Verify with backend
-        const res = await api.get('/users/me');
-        if (res.data?.data) {
-          set({ user: res.data.data });
-          localStorage.setItem('cp_user', JSON.stringify(res.data.data));
-        }
       } catch {
-        localStorage.removeItem('cp_access_token');
-        localStorage.removeItem('cp_refresh_token');
-        localStorage.removeItem('cp_user');
-        set({ user: null, token: null, isAuthenticated: false, isLoading: false });
+        set({ isLoading: false });
       }
-    } else {
-      set({ isLoading: false });
+    }
+
+    try {
+      const res = await api.get('/auth/me');
+      const serverUser = res.data?.data?.user || res.data?.data;
+      const effectivePermissions = res.data?.data?.effectivePermissions || serverUser?.permissions;
+      if (serverUser) {
+        const enriched: AuthUser = { ...serverUser, effectivePermissions };
+        const storage = sessionStorage.getItem('cp_access_token') ? sessionStorage : localStorage;
+        storage.setItem('cp_user', JSON.stringify(enriched));
+        set({
+          user: enriched,
+          token: token || 'cookie-session',
+          isAuthenticated: true,
+          isLoading: false,
+        });
+      } else {
+        set({ isLoading: false });
+      }
+    } catch (err: any) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 403 || !token) {
+        get().clearSessionState();
+      } else {
+        set({ isLoading: false });
+      }
     }
   },
 }));

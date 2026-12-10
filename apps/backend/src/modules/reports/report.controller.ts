@@ -86,7 +86,7 @@ export async function getReportPdf(req: Request, res: Response, next: NextFuncti
 
     res.setHeader('Content-Type', 'application/pdf');
     const dispositionType = req.query.disposition === 'inline' ? 'inline' : 'attachment';
-    res.setHeader('Content-Disposition', `${dispositionType}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}"`);
+    res.setHeader('Content-Disposition', `${dispositionType}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
 
@@ -152,14 +152,32 @@ export async function exportReport(req: Request, res: Response, next: NextFuncti
       const filename = generateReportFilename('incident', dto.incidentNumber, 'pdf');
       res.setHeader('Content-Type', 'application/pdf');
       const dispositionType = req.query.disposition === 'inline' ? 'inline' : 'attachment';
-      res.setHeader('Content-Disposition', `${dispositionType}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}"`);
+      res.setHeader('Content-Disposition', `${dispositionType}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
       res.setHeader('Content-Length', pdfBuffer.length);
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.end(pdfBuffer);
       return;
     }
 
-    throw new BadRequestError(`Unsupported export format '${rawFormat}'. Supported: pdf, txt, json, csv`);
+    if (['docx', 'xlsx', 'html', 'zip'].includes(format) && req.user) {
+      const { compileReportDataset } = await import('./reportAnalytics.service.js');
+      const { generateReportBufferByFormat } = await import('./multiFormatGenerators.service.js');
+      const { REPORT_FORMAT_SPECS } = await import('@civicpulse/shared');
+      const dataset = await compileReportDataset(req.user, 'citizen_report', {
+        incidentId: incident._id.toString(),
+      });
+      const buf = await generateReportBufferByFormat(dataset, dto.incidentNumber, format, true);
+      const filename = generateReportFilename('incident', dto.incidentNumber, format);
+      const spec = REPORT_FORMAT_SPECS[format];
+      res.setHeader('Content-Type', spec.mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+      res.setHeader('Content-Length', buf.length);
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.end(buf);
+      return;
+    }
+
+    throw new BadRequestError(`Unsupported export format '${rawFormat}'. Supported: pdf, docx, xlsx, csv, json, txt, html, zip`);
   } catch (err) {
     next(err);
   }
@@ -339,7 +357,7 @@ export async function getResolutionPdf(req: Request, res: Response, next: NextFu
 
     res.setHeader('Content-Type', 'application/pdf');
     const dispositionType = req.query.disposition === 'inline' ? 'inline' : 'attachment';
-    res.setHeader('Content-Disposition', `${dispositionType}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}"`);
+    res.setHeader('Content-Disposition', `${dispositionType}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
 
@@ -469,14 +487,32 @@ export async function exportResolution(req: Request, res: Response, next: NextFu
       const filename = generateReportFilename('resolution', incident.incidentNumber, 'pdf', docData.version);
       res.setHeader('Content-Type', 'application/pdf');
       const dispositionType = req.query.disposition === 'inline' ? 'inline' : 'attachment';
-      res.setHeader('Content-Disposition', `${dispositionType}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}"`);
+      res.setHeader('Content-Disposition', `${dispositionType}; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
       res.setHeader('Content-Length', pdfBuffer.length);
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.end(pdfBuffer);
       return;
     }
 
-    throw new BadRequestError(`Unsupported export format '${rawFormat}'. Supported: pdf, txt, json, csv`);
+    if (['docx', 'xlsx', 'html', 'zip'].includes(format) && req.user) {
+      const { compileReportDataset } = await import('./reportAnalytics.service.js');
+      const { generateReportBufferByFormat } = await import('./multiFormatGenerators.service.js');
+      const { REPORT_FORMAT_SPECS } = await import('@civicpulse/shared');
+      const dataset = await compileReportDataset(req.user, 'incident_resolution', {
+        incidentId: incident._id.toString(),
+      });
+      const buf = await generateReportBufferByFormat(dataset, docData.resolutionId, format, true);
+      const filename = generateReportFilename('resolution', incident.incidentNumber, format, docData.version);
+      const spec = REPORT_FORMAT_SPECS[format];
+      res.setHeader('Content-Type', spec.mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+      res.setHeader('Content-Length', buf.length);
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.end(buf);
+      return;
+    }
+
+    throw new BadRequestError(`Unsupported export format '${rawFormat}'. Supported: pdf, docx, xlsx, csv, json, txt, html, zip`);
   } catch (err) {
     next(err);
   }

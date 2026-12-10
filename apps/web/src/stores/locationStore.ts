@@ -39,12 +39,11 @@ export interface SavedLocation {
   isDefault?: boolean;
 }
 
-// Canonical Statewide Default: Tamil Nadu Central Command (Tiruchirappalli / Statewide Hub)
+// Canonical Reference Center: Tamil Nadu Statewide Command (not a live device reading)
 export const TAMIL_NADU_DEFAULT_LOCATION: CivicLocation = {
   latitude: TAMIL_NADU_CENTER[1], // 11.1271
   longitude: TAMIL_NADU_CENTER[0], // 78.6569
-  accuracy: 10,
-  accuracyConfidence: 'high',
+  accuracyConfidence: 'unavailable',
   formattedAddress: 'Tamil Nadu State Central Civic Hub, Tiruchirappalli, Tamil Nadu 620001, India',
   name: 'Tamil Nadu Statewide Command',
   street: 'State Highway Corridor',
@@ -237,18 +236,22 @@ export const useLocationStore = create<LocationState>((set, get) => ({
   isAuthGateOpen: false,
 
   setSelectedLocation: (loc: CivicLocation) => {
+    if (!Number.isFinite(loc.latitude) || !Number.isFinite(loc.longitude)) return;
+    if (loc.latitude < -90 || loc.latitude > 90 || loc.longitude < -180 || loc.longitude > 180) return;
+
+    const normalizedLoc = { ...loc };
     // Automatically correlate district if not populated
-    if (!loc.districtId && (loc.district || loc.city)) {
-      const match = resolveTamilNaduDistrict(loc.district || loc.city);
+    if (!normalizedLoc.districtId && (normalizedLoc.district || normalizedLoc.city)) {
+      const match = resolveTamilNaduDistrict(normalizedLoc.district || normalizedLoc.city);
       if (match) {
-        loc.districtId = match.id;
-        loc.district = match.name;
+        normalizedLoc.districtId = match.id;
+        normalizedLoc.district = match.name;
       }
     }
-    localStorage.setItem('cp_selected_location', JSON.stringify(loc));
+    localStorage.setItem('cp_selected_location', JSON.stringify(normalizedLoc));
     set({
-      selectedLocation: loc,
-      selectedDistrictId: loc.districtId || get().selectedDistrictId,
+      selectedLocation: normalizedLoc,
+      selectedDistrictId: normalizedLoc.districtId || get().selectedDistrictId,
     });
   },
 

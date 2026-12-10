@@ -1,4 +1,5 @@
 import React from 'react';
+import { GlassSurface, type GlassTier, type GlassDepth } from './GlassSurface';
 
 export interface GlassPanelProps extends React.HTMLAttributes<HTMLDivElement> {
   variant?: 'default' | 'subtle' | 'interactive';
@@ -12,28 +13,24 @@ export const GlassPanel: React.FC<GlassPanelProps> = ({
   glow = false,
   className = '',
   children,
+  style,
   ...props
 }) => {
-  const variantClass =
-    variant === 'interactive'
-      ? 'glass-panel-interactive'
-      : variant === 'subtle'
-      ? 'glass-panel-subtle'
-      : 'glass-panel';
-
-  const glowStyle = glow
-    ? {
-        boxShadow: '0 0 30px var(--cp-ambient-glow), 0 0 0 1px var(--cp-accent-primary-border)',
-      }
-    : undefined;
+  const tier: GlassTier =
+    variant === 'subtle' ? 'soft' : variant === 'interactive' ? 'floating' : 'strong';
+  const depth: GlassDepth = variant === 'subtle' ? 'flat' : 'subtle';
 
   return (
-    <div
-      className={`${variantClass} ${className}`}
-      style={{ ...glowStyle, ...props.style }}
+    <GlassSurface
+      tier={tier}
+      depth={depth}
+      glow={glow}
+      interactive={variant === 'interactive'}
+      className={className}
+      style={{ borderRadius: '20px', ...style }}
       {...props}
     >
       {children}
-    </div>
+    </GlassSurface>
   );
 };

@@ -126,6 +126,26 @@ export function mapAiCategoryToCanonical(raw: string | undefined | null): Incide
     return norm as IncidentCategory;
   }
 
+  // Exact Civiora 12-class YOLO detection taxonomy mappings
+  const yoloClassMap: Record<string, IncidentCategory> = {
+    pothole: 'pothole',
+    longitudinal_crack: 'road_damage',
+    transverse_crack: 'road_damage',
+    alligator_crack: 'road_damage',
+    garbage_pile: 'garbage_accumulation',
+    plastic_bottle: 'garbage_accumulation',
+    overflowing_bin: 'garbage_accumulation',
+    exposed_electrical_wire: 'exposed_electrical_hazard',
+    damaged_electrical_pole: 'exposed_electrical_hazard',
+    damaged_transformer: 'transformer_hazard',
+    waterlogging: 'flooding',
+    drainage_damage: 'drainage_blockage',
+    unknown: 'other',
+  };
+  if (yoloClassMap[norm]) {
+    return yoloClassMap[norm];
+  }
+
   // Synonym & AI Model output mappings
   if (norm.includes('transformer') || norm.includes('spark') || norm.includes('substation') || norm.includes('arcing')) {
     return 'transformer_spark';
@@ -226,6 +246,88 @@ export const INCIDENT_STATUS_TRANSITIONS: Record<IncidentStatus, IncidentStatus[
   rejected: ['reported', 'triaged', 'reopened'],
   reopened: ['triaged', 'assigned', 'in_progress'],
 };
+
+// ── Three Independent Operational Status State Machines (Part 10) ──
+
+export const REPORT_STATUSES = {
+  REPORTED: 'REPORTED',
+  UNDER_REVIEW: 'UNDER_REVIEW',
+  VERIFIED: 'VERIFIED',
+  RESOLVED: 'RESOLVED',
+  REJECTED: 'REJECTED',
+  REOPENED: 'REOPENED',
+} as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[keyof typeof REPORT_STATUSES];
+
+export const JOB_STATUSES = {
+  UNASSIGNED: 'UNASSIGNED',
+  ASSIGNED: 'ASSIGNED',
+  ACCEPTED: 'ACCEPTED',
+  DECLINED: 'DECLINED',
+  IN_PROGRESS: 'IN_PROGRESS',
+  PAUSED: 'PAUSED',
+  BLOCKED: 'BLOCKED',
+  COMPLETION_SUBMITTED: 'COMPLETION_SUBMITTED',
+  REWORK_REQUIRED: 'REWORK_REQUIRED',
+  APPROVED: 'APPROVED',
+  CANCELLED: 'CANCELLED',
+} as const;
+export type JobStatus = (typeof JOB_STATUSES)[keyof typeof JOB_STATUSES];
+
+export const COMPLETION_REVIEW_STATUSES = {
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+} as const;
+export type CompletionReviewStatus =
+  (typeof COMPLETION_REVIEW_STATUSES)[keyof typeof COMPLETION_REVIEW_STATUSES];
+
+export const REPORT_STATUS_TRANSITIONS: Record<ReportStatus, ReportStatus[]> = {
+  REPORTED: ['UNDER_REVIEW', 'VERIFIED', 'REJECTED'],
+  UNDER_REVIEW: ['VERIFIED', 'REJECTED'],
+  VERIFIED: ['RESOLVED', 'REJECTED', 'REOPENED'],
+  RESOLVED: ['REOPENED'],
+  REJECTED: ['UNDER_REVIEW', 'REOPENED'],
+  REOPENED: ['UNDER_REVIEW', 'VERIFIED'],
+};
+
+export const JOB_STATUS_TRANSITIONS: Record<JobStatus, JobStatus[]> = {
+  UNASSIGNED: ['ASSIGNED', 'CANCELLED'],
+  ASSIGNED: ['ACCEPTED', 'DECLINED', 'ASSIGNED', 'CANCELLED'],
+  DECLINED: ['ASSIGNED', 'UNASSIGNED', 'CANCELLED'],
+  ACCEPTED: ['IN_PROGRESS', 'BLOCKED', 'ASSIGNED', 'CANCELLED'],
+  IN_PROGRESS: ['PAUSED', 'BLOCKED', 'COMPLETION_SUBMITTED', 'ASSIGNED', 'CANCELLED'],
+  PAUSED: ['IN_PROGRESS', 'BLOCKED', 'ASSIGNED', 'CANCELLED'],
+  BLOCKED: ['IN_PROGRESS', 'ASSIGNED', 'CANCELLED'],
+  COMPLETION_SUBMITTED: ['APPROVED', 'REWORK_REQUIRED'],
+  REWORK_REQUIRED: ['IN_PROGRESS', 'ACCEPTED', 'ASSIGNED', 'CANCELLED'],
+  APPROVED: [],
+  CANCELLED: ['UNASSIGNED', 'ASSIGNED'],
+};
+
+export function mapLegacyIncidentToReportStatus(status?: string): ReportStatus {
+  switch ((status || '').toLowerCase()) {
+    case 'triaged':
+      return 'UNDER_REVIEW';
+    case 'verified':
+    case 'assigned':
+    case 'accepted':
+    case 'in_progress':
+    case 'work_completed':
+    case 'awaiting_verification':
+    case 'evidence_submitted':
+      return 'VERIFIED';
+    case 'resolved':
+    case 'closed':
+      return 'RESOLVED';
+    case 'rejected':
+      return 'REJECTED';
+    case 'reopened':
+      return 'REOPENED';
+    default:
+      return 'REPORTED';
+  }
+}
 
 // ── Priorities ──────────────────────────────────────────────
 

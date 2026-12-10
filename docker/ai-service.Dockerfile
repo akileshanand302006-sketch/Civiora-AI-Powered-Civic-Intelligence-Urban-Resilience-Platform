@@ -6,7 +6,7 @@ FROM python:3.11-slim AS base
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libgl1-mesa-glx \
+    libgl1 \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # ── Application ──────────────────────────────────────────
 COPY apps/ai-service/app ./app
+COPY apps/ai-service/models ./models
 
 RUN adduser --system --uid 1001 civicpulse
 USER civicpulse

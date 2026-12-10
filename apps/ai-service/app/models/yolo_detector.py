@@ -9,7 +9,6 @@ from typing import List, Dict, Any, Optional
 from pathlib import Path
 from PIL import Image
 import numpy as np
-from ultralytics import YOLO
 
 logger = logging.getLogger("civiora.ai.yolo11")
 
@@ -30,6 +29,7 @@ CIVIC_TAXONOMY = {
     "public_infrastructure_damage": ["public infrastructure damage", "guardrail", "barrier", "bridge damage", "retaining wall", "bus stop damage", "handrail defect"],
     "unsafe_public_space": ["unsafe public space", "unsafe space", "hazard area", "unsecured excavation", "open trench", "missing cover", "uncovered manhole"],
     "exposed_electrical_hazard": ["exposed electrical hazard", "exposed wire", "downed powerline", "electrical panel", "sparking wire", "loose cable"],
+    "transformer_hazard": ["transformer hazard", "damaged transformer", "transformer spark", "transformer"],
     "traffic_obstruction": ["traffic obstruction", "road block", "stalled vehicle", "debris on road", "lane obstruction"],
     "environmental_hazard": ["environmental hazard", "chemical spill", "oil slick", "hazardous waste", "air emission", "pollutant spill"],
     "emergency_incident": ["emergency incident", "fire", "structural collapse", "gas leak explosion", "major disaster"],
@@ -38,7 +38,20 @@ CIVIC_TAXONOMY = {
 
 # Explicit deterministic mapping from source datasets, COCO labels, and model outputs to canonical keys
 RAW_AND_COCO_TO_CIVIC_MAP = {
-    # Fine-tuned model output classes (yolo11_finetuned.pt)
+    # Civiora 12-class YOLO26n taxonomy
+    "pothole": "pothole",
+    "longitudinal_crack": "road_damage",
+    "transverse_crack": "road_damage",
+    "alligator_crack": "road_damage",
+    "garbage_pile": "garbage_accumulation",
+    "plastic_bottle": "garbage_accumulation",
+    "overflowing_bin": "garbage_accumulation",
+    "exposed_electrical_wire": "exposed_electrical_hazard",
+    "damaged_electrical_pole": "exposed_electrical_hazard",
+    "damaged_transformer": "transformer_hazard",
+    "waterlogging": "flooding",
+    "drainage_damage": "drainage_blockage",
+    # Fine-tuned legacy model output classes (yolo11_finetuned.pt)
     "garbage": "garbage_accumulation",
     "road_crack": "road_damage",
     "drainage_obstruction": "drainage_blockage",
@@ -55,19 +68,21 @@ RAW_AND_COCO_TO_CIVIC_MAP = {
 
 class YOLODetector:
     """
-    YOLO11 compact detection engine for civic hazard identification.
+    YOLO26n / YOLO11 compact detection engine for civic hazard identification.
     """
 
     def __init__(self, model_path: str, conf_threshold: float = 0.35, iou_threshold: float = 0.45):
         self.model_path = model_path
         self.conf_threshold = conf_threshold
         self.iou_threshold = iou_threshold
-        self.model_version = "YOLO11n-Civic-v1.0"
-        self._model: Optional[YOLO] = None
+        self.model_version = "civiora-yolo26n-v1"
+        self._model: Any = None
 
-    def _load_model(self) -> YOLO:
+    def _load_model(self) -> Any:
         if self._model is None:
-            logger.info(f"Loading YOLO11 model from {self.model_path}")
+            from ultralytics import YOLO
+
+            logger.info(f"Loading YOLO model from {self.model_path}")
             self._model = YOLO(self.model_path)
         return self._model
 

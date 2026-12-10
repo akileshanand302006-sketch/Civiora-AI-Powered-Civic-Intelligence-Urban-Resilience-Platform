@@ -288,8 +288,8 @@ describe('Exact File Formats, MIME Types, and Filename Extensions', () => {
   // 9. Unsupported export formats rejected (no silent fallback)
   // ─────────────────────────────────────────────────────────────
   it('9. should ensure only implemented formats are supported and invalid formats are rejected', () => {
-    const validFormats: ReportFormat[] = ['pdf', 'txt', 'json', 'csv'];
-    const invalidFormats = ['docx', 'zip', 'xlsx', 'html', 'tar', 'unknown'];
+    const validFormats: ReportFormat[] = ['pdf', 'docx', 'xlsx', 'csv', 'json', 'txt', 'html', 'zip'];
+    const invalidFormats = ['exe', 'bat', 'tar', 'php', 'unknown'];
 
     validFormats.forEach((fmt) => {
       expect(REPORT_FORMAT_SPECS[fmt]).toBeDefined();

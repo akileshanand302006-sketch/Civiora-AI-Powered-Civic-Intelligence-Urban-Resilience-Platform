@@ -1,0 +1,222 @@
+{
+  "taxonomy_version": "civiora-yolo-taxonomy-v1",
+  "classes": [
+    {
+      "id": 0,
+      "name": "pothole",
+      "display_name": "Pothole",
+      "backend_category": "pothole",
+      "default_severity": "high",
+      "sources": ["rdd2022", "indian_road_potholes", "custom"]
+    },
+    {
+      "id": 1,
+      "name": "longitudinal_crack",
+      "display_name": "Longitudinal Road Crack",
+      "backend_category": "road_damage",
+      "default_severity": "medium",
+      "sources": ["rdd2022", "custom"]
+    },
+    {
+      "id": 2,
+      "name": "transverse_crack",
+      "display_name": "Transverse Road Crack",
+      "backend_category": "road_damage",
+      "default_severity": "medium",
+      "sources": ["rdd2022", "custom"]
+    },
+    {
+      "id": 3,
+      "name": "alligator_crack",
+      "display_name": "Alligator Road Crack",
+      "backend_category": "road_damage",
+      "default_severity": "high",
+      "sources": ["rdd2022", "custom"]
+    },
+    {
+      "id": 4,
+      "name": "garbage_pile",
+      "display_name": "Garbage / Waste Accumulation",
+      "backend_category": "garbage_accumulation",
+      "default_severity": "medium",
+      "sources": ["taco", "custom"]
+    },
+    {
+      "id": 5,
+      "name": "plastic_bottle",
+      "display_name": "Plastic Bottle Waste",
+      "backend_category": "garbage_accumulation",
+      "default_severity": "low",
+      "sources": ["taco", "custom"]
+    },
+    {
+      "id": 6,
+      "name": "overflowing_bin",
+      "display_name": "Overflowing Garbage Bin",
+      "backend_category": "garbage_accumulation",
+      "default_severity": "medium",
+      "sources": ["custom"]
+    },
+    {
+      "id": 7,
+      "name": "exposed_electrical_wire",
+      "display_name": "Exposed Electrical Wire",
+      "backend_category": "exposed_electrical_hazard",
+      "default_severity": "critical",
+      "sources": ["custom"]
+    },
+    {
+      "id": 8,
+      "name": "damaged_electrical_pole",
+      "display_name": "Damaged Electrical Pole",
+      "backend_category": "exposed_electrical_hazard",
+      "default_severity": "critical",
+      "sources": ["custom"]
+    },
+    {
+      "id": 9,
+      "name": "damaged_transformer",
+      "display_name": "Damaged Electrical Transformer",
+      "backend_category": "transformer_hazard",
+      "default_severity": "critical",
+      "sources": ["custom"]
+    },
+    {
+      "id": 10,
+      "name": "waterlogging",
+      "display_name": "Waterlogging / Road Flooding",
+      "backend_category": "flooding",
+      "default_severity": "high",
+      "sources": ["custom"]
+    },
+    {
+      "id": 11,
+      "name": "drainage_damage",
+      "display_name": "Broken Drainage Infrastructure",
+      "backend_category": "drainage_blockage",
+      "default_severity": "high",
+      "sources": ["custom"]
+    }
+  ],
+  "source_mappings": {
+    "rdd2022": {
+      "D00": "longitudinal_crack",
+      "D10": "transverse_crack",
+      "D20": "alligator_crack",
+      "D40": "pothole"
+    },
+    "indian_road_potholes": {
+      "pothole": "pothole",
+      "Pothole": "pothole",
+      "potholes": "pothole",
+      "0": "pothole"
+    },
+    "taco": {
+      "Clear plastic bottle": "plastic_bottle",
+      "Other plastic bottle": "plastic_bottle",
+      "Plastic drink bottle": "plastic_bottle",
+      "Garbage bag": "garbage_pile",
+      "Unlabeled litter": "garbage_pile",
+      "Plastic film": "garbage_pile",
+      "Single-use carrier bag": "garbage_pile",
+      "Polypropylene bag": "garbage_pile",
+      "Other plastic wrapper": "garbage_pile",
+      "Crisp packet": "garbage_pile",
+      "Food waste": "garbage_pile",
+      "Corrugated carton": "garbage_pile",
+      "Pizza box": "garbage_pile",
+      "Other carton": "garbage_pile",
+      "Drink carton": "garbage_pile",
+      "Meal carton": "garbage_pile",
+      "Egg carton": "garbage_pile",
+      "Paper bag": "garbage_pile",
+      "Plastified paper bag": "garbage_pile",
+      "Drink can": "garbage_pile",
+      "Food Can": "garbage_pile",
+      "Aerosol": "garbage_pile",
+      "Glass bottle": "garbage_pile",
+      "Broken glass": "garbage_pile",
+      "Glass jar": "garbage_pile",
+      "Disposable plastic cup": "garbage_pile",
+      "Other plastic cup": "garbage_pile",
+      "Paper cup": "garbage_pile",
+      "Foam cup": "garbage_pile",
+      "Disposable food container": "garbage_pile",
+      "Foam food container": "garbage_pile",
+      "Other plastic container": "garbage_pile",
+      "Other plastic": "garbage_pile",
+      "Styrofoam piece": "garbage_pile",
+      "Scrap metal": "garbage_pile",
+      "Magazine paper": "garbage_pile",
+      "Normal paper": "garbage_pile",
+      "Wrapping paper": "garbage_pile",
+      "Shoe": "garbage_pile"
+    },
+    "taco_excluded_micro_litter": [
+      "Aluminium foil",
+      "Battery",
+      "Aluminium blister pack",
+      "Carded blister pack",
+      "Plastic bottle cap",
+      "Metal bottle cap",
+      "Toilet tube",
+      "Glass cup",
+      "Plastic lid",
+      "Metal lid",
+      "Tissues",
+      "Six pack rings",
+      "Spread tub",
+      "Tupperware",
+      "Plastic glooves",
+      "Plastic utensils",
+      "Pop tab",
+      "Rope & strings",
+      "Squeezable tube",
+      "Plastic straw",
+      "Paper straw",
+      "Cigarette"
+    ],
+    "custom": {
+      "pothole": "pothole",
+      "longitudinal_crack": "longitudinal_crack",
+      "transverse_crack": "transverse_crack",
+      "alligator_crack": "alligator_crack",
+      "garbage_pile": "garbage_pile",
+      "plastic_bottle": "plastic_bottle",
+      "overflowing_bin": "overflowing_bin",
+      "exposed_electrical_wire": "exposed_electrical_wire",
+      "damaged_electrical_pole": "damaged_electrical_pole",
+      "damaged_transformer": "damaged_transformer",
+      "waterlogging": "waterlogging",
+      "drainage_damage": "drainage_damage"
+    }
+  },
+  "datasets_metadata": {
+    "rdd2022": {
+      "name": "RDD2022 - Multi-national Road Damage Dataset",
+      "source_url": "https://github.com/sekilab/RoadDamageDetector",
+      "doi": "https://doi.org/10.6084/m9.figshare.21431547.v1",
+      "license": "CC-BY-4.0",
+      "annotation_format": "pascal_voc_xml"
+    },
+    "taco": {
+      "name": "TACO - Trash Annotations in Context",
+      "source_url": "https://github.com/pedropro/TACO",
+      "doi": "https://zenodo.org/records/3354286",
+      "license": "CC-BY-4.0",
+      "annotation_format": "coco_json"
+    },
+    "indian_road_potholes": {
+      "name": "Indian Road Potholes (Roboflow Universe)",
+      "source_url": "https://universe.roboflow.com/project-o3ot9/indian-road-potholes",
+      "license": "Check Roboflow Universe workspace license before commercial use",
+      "annotation_format": "yolo_or_coco"
+    },
+    "custom": {
+      "name": "Civiora Custom Civic Hazard Collection",
+      "source_url": "local://ai/datasets/custom",
+      "license": "Internal Civiora Dataset",
+      "annotation_format": "yolo_or_coco"
+    }
+  }
+}

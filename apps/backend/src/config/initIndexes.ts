@@ -20,8 +20,17 @@ import { InfrastructureAsset } from '../modules/locations/infrastructure.model.j
 import { Assignment } from '../modules/operations/assignment.model.js';
 import { SLAPolicy } from '../modules/operations/sla.model.js';
 import { WorkerAvailability } from '../modules/operations/workerAvailability.model.js';
+import { WorkSession } from '../modules/operations/workSession.model.js';
+import { ResolutionDocument } from '../modules/reports/resolutionDocument.model.js';
+import { DispatchRecord } from '../modules/reports/dispatch.model.js';
+import { GeneratedReport } from '../modules/reports/generatedReport.model.js';
+import { EmailDeliveryRecord } from '../modules/notifications/emailDelivery.model.js';
+import { ModerationRecord } from '../modules/incidents/moderationRecord.model.js';
+import { ContactInquiry } from '../modules/contact/contact.model.js';
 import { AIPrediction } from '../modules/ai/aiPrediction.model.js';
 import { AIInference } from '../modules/ai/aiInference.model.js';
+import { AIPredictionMetadata } from '../modules/ai/aiPredictionMetadata.model.js';
+import { AIFeedbackSample } from '../modules/ai/aiFeedbackSample.model.js';
 import { AnalyticsSnapshot } from '../modules/ai/analyticsSnapshot.model.js';
 import { Notification } from '../modules/notifications/notification.model.js';
 import { EmergencyEvent } from '../modules/notifications/emergencyEvent.model.js';
@@ -47,8 +56,17 @@ export const ALL_MODELS = [
   Assignment,
   SLAPolicy,
   WorkerAvailability,
+  WorkSession,
+  ResolutionDocument,
+  DispatchRecord,
+  GeneratedReport,
+  EmailDeliveryRecord,
+  ModerationRecord,
+  ContactInquiry,
   AIPrediction,
   AIInference,
+  AIPredictionMetadata,
+  AIFeedbackSample,
   AnalyticsSnapshot,
   Notification,
   EmergencyEvent,

@@ -1,0 +1,33 @@
+{
+  "trained": true,
+  "timestamp_utc": "2026-12-04T06:44:47Z",
+  "model_version": "civiora-yolo26n-v1",
+  "base_weights": "C:\\My Projects\\Civiora-AI Powered Civic Intelligence Urban Resilience Platform\\ai\\weights\\yolo26n.pt",
+  "fallback_reason": null,
+  "environment": {
+    "torch_version": "2.6.0+cu126",
+    "ultralytics_version": "8.4.226",
+    "cuda_available": true,
+    "device_name": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+    "resolved_device": "0",
+    "amp_enabled": true,
+    "selected_model": "C:\\My Projects\\Civiora-AI Powered Civic Intelligence Urban Resilience Platform\\ai\\weights\\yolo26n.pt",
+    "fallback_reason": null
+  },
+  "hyperparameters": {
+    "data_yaml": "C:\\My Projects\\Civiora-AI Powered Civic Intelligence Urban Resilience Platform\\ai\\datasets\\processed\\civiora_balanced.yaml",
+    "epochs": 15,
+    "imgsz": 640,
+    "batch": 12,
+    "patience": 6,
+    "seed": 42,
+    "amp": true,
+    "albumentations_active": true
+  },
+  "training_duration_seconds": 3283.77,
+  "best_checkpoint": "C:\\My Projects\\Civiora-AI Powered Civic Intelligence Urban Resilience Platform\\ai\\runs\\civiora\\civic_detection\\weights\\best.pt",
+  "last_checkpoint": "C:\\My Projects\\Civiora-AI Powered Civic Intelligence Urban Resilience Platform\\ai\\runs\\civiora\\civic_detection\\weights\\last.pt",
+  "promoted_serving_checkpoint": "C:\\My Projects\\Civiora-AI Powered Civic Intelligence Urban Resilience Platform\\apps\\ai-service\\models\\best.pt",
+  "checkpoint_size_mb": 5.185,
+  "checkpoint_sha256": "7647c41eff17aa7559f983c179c505a7997559896f63de0f6b1673d646601a46"
+}

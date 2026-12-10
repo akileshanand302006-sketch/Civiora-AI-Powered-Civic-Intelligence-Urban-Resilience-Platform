@@ -8,11 +8,13 @@ export interface IAuditLog extends Document {
   _id: Types.ObjectId;
   organizationId: Types.ObjectId;
   userId: Types.ObjectId;
+  actorRole?: string;
   action: string;
   resource: string;
   resourceId?: string;
   before?: Record<string, unknown>;
   after?: Record<string, unknown>;
+  reason?: string;
   ip: string;
   userAgent?: string;
   requestId: string;
@@ -34,6 +36,10 @@ const auditLogSchema = new Schema<IAuditLog>(
       required: true,
       index: true,
     },
+    actorRole: {
+      type: String,
+      index: true,
+    },
     action: {
       type: String,
       required: true,
@@ -47,6 +53,7 @@ const auditLogSchema = new Schema<IAuditLog>(
     resourceId: String,
     before: { type: Schema.Types.Mixed },
     after: { type: Schema.Types.Mixed },
+    reason: String,
     ip: { type: String, required: true },
     userAgent: String,
     requestId: { type: String, required: true },
@@ -78,5 +85,11 @@ const auditLogSchema = new Schema<IAuditLog>(
 auditLogSchema.index({ organizationId: 1, timestamp: -1 });
 auditLogSchema.index({ organizationId: 1, action: 1, timestamp: -1 });
 auditLogSchema.index({ organizationId: 1, resource: 1, resourceId: 1 });
+
+// Enforce append-only immutability on audit logs
+const immutableError = new Error('AuditLog records are append-only and cannot be modified or deleted.');
+auditLogSchema.pre(['updateOne', 'updateMany', 'findOneAndUpdate', 'deleteOne', 'deleteMany', 'findOneAndDelete'], function () {
+  throw immutableError;
+});
 
 export const AuditLog: Model<IAuditLog> = mongoose.model<IAuditLog>('AuditLog', auditLogSchema);

@@ -70,4 +70,68 @@ export const ADMIN_PROVISIONED_ROLES: Role[] = [
   ROLES.SECURITY_AUDITOR,
 ];
 
+/** Canonical uppercase role codes matching security/RBAC policy specs */
+export const ROLE_SPEC_CODES = {
+  SYSTEM_ADMIN: 'SYSTEM_ADMIN',
+  TENANT_ADMIN: 'TENANT_ADMIN',
+  DEPARTMENT_MANAGER: 'DEPARTMENT_MANAGER',
+  DEPARTMENT_OFFICER: 'DEPARTMENT_OFFICER',
+  FIELD_WORKER: 'FIELD_WORKER',
+  CITIZEN: 'CITIZEN',
+  EMERGENCY_OPERATOR: 'EMERGENCY_OPERATOR',
+  MODERATOR: 'MODERATOR',
+  SECURITY_AUDITOR: 'SECURITY_AUDITOR',
+} as const;
+
+export type RoleSpecCode = (typeof ROLE_SPEC_CODES)[keyof typeof ROLE_SPEC_CODES];
+
+export const ROLE_TO_SPEC_CODE: Record<Role, RoleSpecCode> = {
+  system_admin: 'SYSTEM_ADMIN',
+  tenant_admin: 'TENANT_ADMIN',
+  manager: 'DEPARTMENT_MANAGER',
+  officer: 'DEPARTMENT_OFFICER',
+  field_worker: 'FIELD_WORKER',
+  citizen: 'CITIZEN',
+  emergency_operator: 'EMERGENCY_OPERATOR',
+  moderator: 'MODERATOR',
+  security_auditor: 'SECURITY_AUDITOR',
+};
+
+const SPEC_CODE_TO_ROLE: Record<string, Role> = {
+  SYSTEM_ADMIN: 'system_admin',
+  TENANT_ADMIN: 'tenant_admin',
+  DEPARTMENT_MANAGER: 'manager',
+  MANAGER: 'manager',
+  DEPARTMENT_OFFICER: 'officer',
+  OFFICER: 'officer',
+  FIELD_WORKER: 'field_worker',
+  CITIZEN: 'citizen',
+  EMERGENCY_OPERATOR: 'emergency_operator',
+  MODERATOR: 'moderator',
+  SECURITY_AUDITOR: 'security_auditor',
+};
+
+export function normalizeRole(input?: string | null): Role | null {
+  if (!input) return null;
+  const trimmed = input.trim();
+  if ((ALL_ROLES as string[]).includes(trimmed)) {
+    return trimmed as Role;
+  }
+  const upper = trimmed.toUpperCase();
+  return SPEC_CODE_TO_ROLE[upper] ?? null;
+}
+
 export const ALL_ROLES: Role[] = Object.values(ROLES);
+
+/** Roles with unlimited accounts; all other operational/admin roles are capped at 3 per municipality */
+export const UNLIMITED_ROLES: readonly Role[] = [ROLES.CITIZEN, ROLES.FIELD_WORKER];
+
+export const RESTRICTED_ROLE_LIMIT = 3;
+
+export function isUnlimitedRole(role: Role): boolean {
+  return UNLIMITED_ROLES.includes(role);
+}
+
+export function getRoleAccountLimit(role: Role): number | null {
+  return isUnlimitedRole(role) ? null : RESTRICTED_ROLE_LIMIT;
+}

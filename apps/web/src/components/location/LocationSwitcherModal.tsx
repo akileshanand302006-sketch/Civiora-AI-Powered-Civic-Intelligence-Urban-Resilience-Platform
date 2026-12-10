@@ -34,17 +34,18 @@ export const LocationSwitcherModal: React.FC = () => {
 
   const handleSelect = async (loc: CivicLocation) => {
     setSelectedLocation(loc);
-    // Persist to backend if authenticated
+    // Persist to backend if authenticated using GeoJSON [longitude, latitude]
     await api
-      .put('/users/me/locations/active', {
+      .post('/locations/active', {
         location: {
-          latitude: loc.latitude,
-          longitude: loc.longitude,
+          coordinates: [loc.longitude, loc.latitude],
           formattedAddress: loc.formattedAddress,
           city: loc.city,
           state: loc.state,
           district: loc.district,
           districtId: loc.districtId,
+          source: loc.source,
+          accuracy: loc.accuracy,
         },
       })
       .catch(() => {});
@@ -279,12 +280,14 @@ export const LocationSwitcherModal: React.FC = () => {
                       }`,
                     }}
                   >
-                    ±{detectedCandidate.accuracy || 10}m •{' '}
+                    {typeof detectedCandidate.accuracy === 'number' && detectedCandidate.accuracy > 0
+                      ? `±${Math.round(detectedCandidate.accuracy)}m • `
+                      : ''}
                     {detectedCandidate.accuracyConfidence === 'high'
-                      ? 'High Confidence (GPS)'
+                      ? 'High Confidence (Device)'
                       : detectedCandidate.accuracyConfidence === 'approximate'
-                      ? 'Approximate (Wi-Fi)'
-                      : 'Low Confidence'}
+                        ? 'Approximate (Wi-Fi / Network)'
+                        : 'Low Accuracy — Verify on Map'}
                   </span>
                 </div>
 
@@ -332,13 +335,15 @@ export const LocationSwitcherModal: React.FC = () => {
                     <i className="bi bi-check-circle-fill" />
                     Confirm & Set as Active
                   </button>
-                  <button
+                  <GlassButton
+                    type="button"
                     onClick={handleCancelDetected}
-                    className="btn btn-sm btn-outline-secondary rounded-pill px-2.5 py-1"
+                    variant="secondary"
+                    size="xs"
                     style={{ fontSize: '0.78rem' }}
                   >
                     Cancel
-                  </button>
+                  </GlassButton>
                 </div>
               </div>
             )}
@@ -360,14 +365,16 @@ export const LocationSwitcherModal: React.FC = () => {
                   <p className="small text-secondary mb-2" style={{ fontSize: '0.78rem' }}>
                     {detectionError}
                   </p>
-                  <button
+                  <GlassButton
+                    type="button"
                     onClick={handleUseCurrentGps}
-                    className="btn btn-sm btn-outline-danger rounded-pill px-2 py-0.5"
+                    variant="danger"
+                    size="xs"
+                    icon="arrow-clockwise"
                     style={{ fontSize: '0.72rem' }}
                   >
-                    <i className="bi bi-arrow-clockwise me-1" />
                     Retry Detection
-                  </button>
+                  </GlassButton>
                 </div>
               </div>
             )}

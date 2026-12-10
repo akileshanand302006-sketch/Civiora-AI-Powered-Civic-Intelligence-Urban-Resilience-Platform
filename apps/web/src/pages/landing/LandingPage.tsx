@@ -14,11 +14,17 @@ import {
   GlassSurface,
   GlassCard,
   GlassButton,
-  GlassSegmentedControl,
   StatusPill,
   RiskBadge,
 } from '../../design-system/components';
 import { animateMetric } from '../../motion/motionSystem';
+import {
+  AnimatedContent,
+  FadeContent,
+  MaskedHeading,
+  ElectricBorder,
+  PillNav,
+} from '../../components/reactbits';
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
@@ -145,25 +151,19 @@ export const LandingPage: React.FC = () => {
   }, [liveIncidents]);
 
   useEffect(() => {
-    // Animate metric numbers on landing page mount
-    const totalCount = liveMetrics?.total || (liveIncidents.length > 0 ? liveIncidents.length : 142);
-    const slaAdherence = liveMetrics?.slaAdherence || 98.4;
-    if (metric1Ref.current) animateMetric(metric1Ref.current, 0, totalCount, '', 1600);
-    if (metric2Ref.current) animateMetric(metric2Ref.current, 0, 28, 'm', 1400);
-    if (metric3Ref.current) animateMetric(metric3Ref.current, 0, slaAdherence, '%', 1800);
-    if (metric4Ref.current) animateMetric(metric4Ref.current, 0, 96.2, '%', 1800);
-  }, [liveIncidents, liveMetrics]);
-
-  const handleSelectLocation = () => {
-    if (!isAuthenticated) {
-      openAuthGate(
-        'Sign in to CivicPulse before selecting your civic area. Your selected location helps CivicPulse provide relevant municipal alerts and real-time response times.',
-        '/setup-location'
-      );
-    } else {
-      navigate('/setup-location');
+    // Animate only when real backend metrics exist (never fabricate defaults)
+    if (!liveMetrics) return;
+    const totalCount = typeof liveMetrics.total === 'number' ? liveMetrics.total : liveIncidents.length;
+    const activeCount = typeof liveMetrics.active === 'number' ? liveMetrics.active : 0;
+    const resolvedCount = typeof liveMetrics.resolved === 'number' ? liveMetrics.resolved : 0;
+    const resolvedPct = totalCount > 0 ? Math.round((resolvedCount / totalCount) * 1000) / 10 : 0;
+    if (metric1Ref.current) animateMetric(metric1Ref.current, 0, totalCount, '', 1000);
+    if (metric2Ref.current) animateMetric(metric2Ref.current, 0, activeCount, '', 1000);
+    if (metric3Ref.current && typeof liveMetrics.slaAdherence === 'number') {
+      animateMetric(metric3Ref.current, 0, liveMetrics.slaAdherence, '%', 1200);
     }
-  };
+    if (metric4Ref.current) animateMetric(metric4Ref.current, 0, resolvedPct, '%', 1200);
+  }, [liveIncidents, liveMetrics]);
 
   const handleEnterCivicPulse = () => {
     if (!isAuthenticated) {
@@ -184,12 +184,13 @@ export const LandingPage: React.FC = () => {
       <section className="row align-items-center g-5 py-3 py-lg-5 min-vh-75">
         <div className="col-12 col-xl-6">
           {/* Spatial Live Tag */}
+          <FadeContent effect="focus" duration={0.7} trigger="mount">
           <div
             className="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill mb-3"
             style={{
-              background: 'rgba(82, 127, 199, 0.18)',
-              border: '1px solid rgba(159, 201, 255, 0.35)',
-              boxShadow: '0 0 20px rgba(82, 127, 199, 0.25)',
+              background: 'rgba(23, 70, 162, 0.36)',
+              border: '1px solid rgba(125, 178, 255, 0.44)',
+              boxShadow: '0 0 20px rgba(59, 130, 246, 0.3)',
             }}
           >
             <span
@@ -197,14 +198,14 @@ export const LandingPage: React.FC = () => {
                 width: '8px',
                 height: '8px',
                 borderRadius: '50%',
-                backgroundColor: '#9FC9FF',
-                boxShadow: '0 0 10px #9FC9FF',
+                backgroundColor: '#7DB2FF',
+                boxShadow: '0 0 10px #7DB2FF',
               }}
               className="animate-pulse-glow"
             />
             <span
               className="small fw-semibold"
-              style={{ color: '#9FC9FF', letterSpacing: '0.08em', fontSize: '0.78rem' }}
+              style={{ color: '#E6F0FF', letterSpacing: '0.08em', fontSize: '0.78rem' }}
             >
               CIVIORA OS 2.0 • SPATIAL CIVIC INTELLIGENCE
             </span>
@@ -214,126 +215,141 @@ export const LandingPage: React.FC = () => {
           <h1
             className="display-4 fw-extrabold mb-3 tracking-tight"
             style={{
-              lineHeight: 1.12,
+              lineHeight: 1.1,
               letterSpacing: '-0.03em',
-              color: 'var(--cp-text-primary)',
+              color: '#E6F0FF',
             }}
           >
-            Understand the city.{' '}
-            <span
-              style={{
-                background: 'linear-gradient(135deg, #9FC9FF 0%, #527FC7 50%, #64B5F6 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-              }}
-            >
-              Respond intelligently.
+            Intelligence for{' '}
+            <span className="cp-cosmic-gradient-text">
+              Safer, Smarter Cities.
             </span>
           </h1>
 
           <p
             className="lead text-secondary mb-4"
-            style={{ fontSize: '1.15rem', maxWidth: '580px', lineHeight: 1.6 }}
+            style={{ fontSize: '1.12rem', maxWidth: '580px', lineHeight: 1.6 }}
           >
-            Civiora unifies citizens, municipal departments, and field responders into an
-            adaptive spatial intelligence platform. Powered by real-time computer vision, automated
-            risk scoring, dynamic SLAs, and an interactive 3D digital twin.
+            Civiora unifies citizens, municipal departments, and field responders into an adaptive
+            civic intelligence platform — combining computer vision triage, real-time mapping,
+            and structured operational workflows.
           </p>
+          </FadeContent>
 
           {/* Action CTAs */}
           <div className="d-flex flex-wrap align-items-center gap-3 mb-5">
-            <GlassButton
-              variant="primary"
-              size="lg"
-              glow
-              icon="geo-alt-fill"
-              onClick={handleSelectLocation}
-            >
-              Select Your Location
-            </GlassButton>
+            <Link to="/report" className="text-decoration-none">
+              <GlassButton variant="primary" size="lg" glow icon="megaphone-fill">
+                Report an Issue
+              </GlassButton>
+            </Link>
+            <Link to="/live-map" className="text-decoration-none">
+              <GlassButton variant="secondary" size="lg" icon="map-fill">
+                Explore Live City Map
+              </GlassButton>
+            </Link>
             <GlassButton
               variant="ice"
               size="lg"
-              icon="box-arrow-in-right"
+              icon="speedometer2"
               onClick={handleEnterCivicPulse}
             >
-              Enter Civiora
+              Command Center
             </GlassButton>
-            <Link to="/live-map">
-              <GlassButton variant="secondary" size="lg" icon="box-seam">
-                3D Digital Twin
-              </GlassButton>
-            </Link>
           </div>
 
-          {/* Live Dynamic Telemetry Metrics */}
-          <div className="row g-3">
+          {/* Live Telemetry (from Backend) or Descriptive Capabilities */}
+          <AnimatedContent
+            className="row g-3"
+            distance={24}
+            duration={0.55}
+            stagger={0.06}
+            trigger="mount"
+          >
             <div className="col-6 col-sm-3">
-              <GlassCard tier="strong" depth="subtle" statusDot="warning" className="p-3 text-center">
-                <span className="small text-secondary d-block mb-1">Active Incidents</span>
+              <GlassCard tier="strong" depth="subtle" statusDot="primary" className="p-3 text-center h-100">
+                <span className="small text-secondary d-block mb-1">
+                  {liveMetrics ? 'Total Reports' : 'Vision Triage'}
+                </span>
                 <div
                   ref={metric1Ref}
-                  className="fs-3 fw-bold font-monospace"
-                  style={{ color: '#FF9F0A' }}
+                  className="fs-5 fw-bold cp-metric-num text-white"
                 >
-                  142
+                  {liveMetrics ? liveMetrics.total ?? liveIncidents.length : 'YOLO26n'}
                 </div>
-                <span className="small fw-semibold" style={{ color: '#FF9F0A', fontSize: '0.72rem' }}>
-                  ↓ 8% this week
+                <span className="small fw-semibold" style={{ color: '#7DB2FF', fontSize: '0.72rem' }}>
+                  {liveMetrics ? 'Live Database Count' : 'Hazard Detection'}
                 </span>
               </GlassCard>
             </div>
             <div className="col-6 col-sm-3">
-              <GlassCard tier="strong" depth="subtle" statusDot="success" className="p-3 text-center">
-                <span className="small text-secondary d-block mb-1">Avg Response</span>
+              <GlassCard tier="strong" depth="subtle" statusDot="warning" className="p-3 text-center h-100">
+                <span className="small text-secondary d-block mb-1">
+                  {liveMetrics ? 'Active Queue' : 'Geospatial'}
+                </span>
                 <div
                   ref={metric2Ref}
-                  className="fs-3 fw-bold font-monospace"
-                  style={{ color: '#30D158' }}
+                  className="fs-5 fw-bold cp-metric-num"
+                  style={{ color: '#FFB547' }}
                 >
-                  28m
+                  {liveMetrics ? liveMetrics.active ?? 0 : 'Live GIS'}
                 </div>
-                <span className="small text-success fw-semibold" style={{ fontSize: '0.72rem' }}>
-                  ↓ 14m faster
+                <span className="small fw-semibold" style={{ color: '#FFB547', fontSize: '0.72rem' }}>
+                  {liveMetrics ? 'In Triage & Fieldwork' : 'Location Aware'}
                 </span>
               </GlassCard>
             </div>
             <div className="col-6 col-sm-3">
-              <GlassCard tier="strong" depth="subtle" statusDot="primary" className="p-3 text-center">
-                <span className="small text-secondary d-block mb-1">SLA Adherence</span>
+              <GlassCard tier="strong" depth="subtle" statusDot="success" className="p-3 text-center h-100">
+                <span className="small text-secondary d-block mb-1">
+                  {liveMetrics && typeof liveMetrics.slaAdherence === 'number' ? 'SLA Adherence' : 'Lifecycle'}
+                </span>
                 <div
                   ref={metric3Ref}
-                  className="fs-3 fw-bold font-monospace"
-                  style={{ color: '#527FC7' }}
+                  className="fs-5 fw-bold cp-metric-num"
+                  style={{ color: '#21D98B' }}
                 >
-                  98.4%
+                  {liveMetrics && typeof liveMetrics.slaAdherence === 'number'
+                    ? `${liveMetrics.slaAdherence}%`
+                    : '3-State'}
                 </div>
-                <span className="small fw-semibold" style={{ color: '#9FC9FF', fontSize: '0.72rem' }}>
-                  ↑ 1.2% high
+                <span className="small fw-semibold" style={{ color: '#21D98B', fontSize: '0.72rem' }}>
+                  {liveMetrics && typeof liveMetrics.slaAdherence === 'number' ? 'Measured Target' : 'Verified Handoff'}
                 </span>
               </GlassCard>
             </div>
             <div className="col-6 col-sm-3">
-              <GlassCard tier="strong" depth="subtle" statusDot="ice" className="p-3 text-center">
-                <span className="small text-secondary d-block mb-1">AI Accuracy</span>
+              <GlassCard tier="strong" depth="subtle" statusDot="ice" className="p-3 text-center h-100">
+                <span className="small text-secondary d-block mb-1">
+                  {liveMetrics ? 'Resolved Share' : 'Access Control'}
+                </span>
                 <div
                   ref={metric4Ref}
-                  className="fs-3 fw-bold font-monospace"
-                  style={{ color: '#9FC9FF' }}
+                  className="fs-5 fw-bold cp-metric-num"
+                  style={{ color: '#7DB2FF' }}
                 >
-                  96.2%
+                  {liveMetrics
+                    ? `${(liveMetrics.total ?? 0) > 0 ? Math.round(((liveMetrics.resolved ?? 0) / liveMetrics.total) * 1000) / 10 : 0}%`
+                    : '9 Roles'}
                 </div>
-                <span className="small fw-semibold" style={{ color: '#9FC9FF', fontSize: '0.72rem' }}>
-                  YOLOv8 & ResNet
+                <span className="small fw-semibold" style={{ color: '#7DB2FF', fontSize: '0.72rem' }}>
+                  {liveMetrics ? 'Audited Completion' : 'Server RBAC'}
                 </span>
               </GlassCard>
             </div>
-          </div>
+          </AnimatedContent>
         </div>
 
         {/* ── 3D Digital Twin Hero Scene Canvas ──────────────── */}
         <div className="col-12 col-xl-6">
-          <GlassSurface
+          <ElectricBorder
+            color="#3B82F6"
+            glowColor="#7DB2FF"
+            borderRadius={28}
+            intensity={0.7}
+            className="w-100"
+          >
+            <GlassSurface
             tier="ultra"
             depth="3d"
             glow
@@ -342,71 +358,91 @@ export const LandingPage: React.FC = () => {
               borderRadius: '28px',
               position: 'relative',
               overflow: 'hidden',
-              boxShadow: '0 24px 70px rgba(0, 0, 0, 0.5), 0 0 50px rgba(10, 132, 255, 0.2)',
+              boxShadow: '0 24px 70px rgba(9, 23, 71, 0.72), 0 0 50px rgba(59, 130, 246, 0.28)',
             }}
           >
             <CityScene onSelectIncident={(id) => setInspectedBeacon(id)} />
 
             {/* Overlaid Live Spatial Inspector */}
-            {inspectedBeacon && (
-              <div
-                className="position-absolute p-3 rounded-4 glass-surface"
-                style={{
-                  top: '1rem',
-                  right: '1rem',
-                  maxWidth: 'calc(100% - 2rem)',
-                  width: '300px',
-                  background: 'rgba(10, 14, 23, 0.88)',
-                  backdropFilter: 'blur(24px)',
-                  border: '1px solid rgba(100, 210, 255, 0.4)',
-                  boxShadow: '0 16px 40px rgba(0, 0, 0, 0.6)',
-                  zIndex: 20,
-                  animation: 'fadeIn 0.2s ease-out',
-                }}
-              >
-                <div className="d-flex justify-content-between align-items-center mb-2">
-                  <span className="small text-secondary fw-semibold font-monospace">
-                    NODE INSPECTOR
-                  </span>
-                  <button
-                    onClick={() => setInspectedBeacon(null)}
-                    className="btn btn-sm btn-close btn-close-white"
-                  />
+            {inspectedBeacon && (() => {
+              const matched = liveIncidents.find((i) => (i.id || i._id) === inspectedBeacon) || liveIncidents[0];
+              return (
+                <div
+                  className="position-absolute p-3 rounded-4 glass-surface"
+                  style={{
+                    top: '1rem',
+                    right: '1rem',
+                    maxWidth: 'calc(100% - 2rem)',
+                    width: '300px',
+                    background: 'rgba(9, 23, 71, 0.92)',
+                    backdropFilter: 'blur(24px)',
+                    border: '1px solid rgba(125, 178, 255, 0.45)',
+                    boxShadow: '0 16px 40px rgba(9, 23, 71, 0.75)',
+                    zIndex: 20,
+                    animation: 'fadeIn 0.2s ease-out',
+                  }}
+                >
+                  <div className="d-flex justify-content-between align-items-center mb-2">
+                    <span className="small text-secondary fw-semibold font-monospace">
+                      {matched?.incidentNumber || 'LIVE NODE'}
+                    </span>
+                    <button
+                      onClick={() => setInspectedBeacon(null)}
+                      className="btn btn-sm btn-close btn-close-white"
+                    />
+                  </div>
+                  <h6 className="fw-bold mb-1" style={{ color: 'var(--cp-text-primary)' }}>
+                    {matched?.title || 'Live Telemetry Node'}
+                  </h6>
+                  <div className="d-flex gap-2 my-2">
+                    <StatusPill status={matched?.status || 'reported'} size="sm" />
+                    <RiskBadge level={matched?.risk?.level || 'medium'} score={matched?.risk?.score || 50} />
+                  </div>
+                  <p className="small text-secondary mb-3" style={{ fontSize: '0.8rem' }}>
+                    {matched?.location?.address || 'Connected to MongoDB live incident telemetry.'}
+                  </p>
+                  <Link to="/live-map" className="text-decoration-none d-block">
+                    <GlassButton variant="primary" size="sm" className="w-100">
+                      Inspect in 3D Center
+                    </GlassButton>
+                  </Link>
                 </div>
-                <h6 className="fw-bold mb-1" style={{ color: 'var(--cp-text-primary)' }}>
-                  Monsoon Drainage Breach
-                </h6>
-                <div className="d-flex gap-2 my-2">
-                  <StatusPill status="in_progress" size="sm" />
-                  <RiskBadge level="high" score={88} />
-                </div>
-                <p className="small text-secondary mb-3" style={{ fontSize: '0.8rem' }}>
-                  Sector 4, Central Storm Runoff. Dispatched to Quick Response Water Board crew.
-                </p>
-                <Link to="/live-map" className="btn btn-sm btn-primary w-100 fw-semibold">
-                  Inspect in 3D Center
-                </Link>
-              </div>
-            )}
-          </GlassSurface>
+              );
+            })()}
+            </GlassSurface>
+          </ElectricBorder>
         </div>
       </section>
 
       {/* ── SECTION 2: 3D URBAN RISK GLOBE ─────────────────── */}
       <section className="py-5 my-3">
-        <div className="text-center mb-5">
+        <AnimatedContent distance={24} duration={0.55} trigger="scroll" className="text-center mb-5">
           <span
             className="text-uppercase fw-semibold small"
-            style={{ color: '#64D2FF', letterSpacing: '0.12em' }}
+            style={{ color: '#7DB2FF', letterSpacing: '0.12em' }}
           >
             GLOBAL & MUNICIPAL RISK TOPOLOGY
           </span>
-          <h2 className="fw-bold mt-1 display-6">Spatial Risk Globe & Predictive Zones</h2>
+          <MaskedHeading
+            tag="h2"
+            text="Spatial Risk Globe & Predictive Zones"
+            mediaType="video"
+            src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260912_104036_bd6924f6-3c8e-417e-8465-6d03c8c2e9e6.mp4"
+            poster="https://d2ol7oe51mr4n9.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/82e7eb75-c65f-490a-99b5-f3d1cad54200.webp"
+            align="center"
+            reveal="rise"
+            spotlight
+            outline
+            trigger="view"
+            textScale={0.075}
+            lineHeight={1.1}
+            className="fw-bold mt-1 display-6"
+          />
           <p className="text-secondary mx-auto" style={{ maxWidth: '640px' }}>
             Interactive 3D geospatial risk visualization modeling cross-sector infrastructure
             vulnerabilities, historical storm water levels, and predicted road fatigue.
           </p>
-        </div>
+        </AnimatedContent>
 
         <div className="row g-4 align-items-center">
           <div className="col-12 col-lg-8">
@@ -417,8 +453,8 @@ export const LandingPage: React.FC = () => {
               className="p-4"
               style={{
                 borderRadius: '24px',
-                border: '1px solid rgba(100, 210, 255, 0.25)',
-                background: 'rgba(8, 14, 28, 0.82)',
+                border: '1px solid rgba(125, 178, 255, 0.32)',
+                background: 'rgba(9, 23, 71, 0.86)',
                 backdropFilter: 'blur(30px)',
               }}
             >
@@ -430,40 +466,45 @@ export const LandingPage: React.FC = () => {
                       width: '10px',
                       height: '10px',
                       borderRadius: '50%',
-                      background: '#00E5FF',
-                      boxShadow: '0 0 10px #00E5FF',
+                      background: '#7DB2FF',
+                      boxShadow: '0 0 10px #3B82F6',
                     }}
                     className="animate-pulse-glow"
                   />
-                  <span className="small font-monospace fw-bold" style={{ color: '#00E5FF', letterSpacing: '0.08em' }}>
+                  <span className="small font-monospace fw-bold" style={{ color: '#7DB2FF', letterSpacing: '0.08em' }}>
                     SPATIAL MUNICIPAL TELEMETRY
                   </span>
                 </div>
 
                 {/* Filter Pills */}
-                <div className="d-flex flex-wrap gap-1">
-                  {(['all', 'critical', 'flood', 'structural', 'predictive'] as const).map((cat) => (
-                    <button
-                      key={cat}
-                      onClick={() => setSelectedZoneCategory(cat)}
-                      className="btn btn-sm px-2 py-1 text-uppercase fw-semibold"
-                      style={{
-                        fontSize: '0.7rem',
-                        borderRadius: '20px',
-                        background:
-                          selectedZoneCategory === cat
-                            ? 'rgba(10, 132, 255, 0.35)'
-                            : 'rgba(255, 255, 255, 0.05)',
-                        color: selectedZoneCategory === cat ? '#9FC9FF' : '#94A3B8',
-                        border:
-                          selectedZoneCategory === cat
-                            ? '1px solid rgba(100, 210, 255, 0.5)'
-                            : '1px solid rgba(255, 255, 255, 0.08)',
+                <div className="d-flex flex-wrap align-items-center position-relative" style={{ zIndex: 12 }}>
+                  <GlassSurface tier="soft" borderRadius={999} className="p-1">
+                    <PillNav
+                      ariaLabel="Zone category filter"
+                      theme="dark"
+                      layout="joined"
+                      size="sm"
+                      surface="none"
+                      itemStyle="plain"
+                      hoverEffect="glide"
+                      indicator="pill"
+                      collapse="never"
+                      intro={false}
+                      highlightColor="#3B82F6"
+                      highlightTextColor="#E6F0FF"
+                      textColor="#A9C5F5"
+                      activeHref={`#zone-${selectedZoneCategory}`}
+                      items={(['all', 'critical', 'flood', 'structural', 'predictive'] as const).map((cat) => ({
+                        label: cat.toUpperCase(),
+                        href: `#zone-${cat}`,
+                      }))}
+                      onItemClick={(_pill, idx, event) => {
+                        event.preventDefault();
+                        const cats = ['all', 'critical', 'flood', 'structural', 'predictive'] as const;
+                        if (cats[idx]) setSelectedZoneCategory(cats[idx]);
                       }}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+                    />
+                  </GlassSurface>
                 </div>
               </div>
 
@@ -483,11 +524,10 @@ export const LandingPage: React.FC = () => {
                             borderRadius: '14px',
                             padding: '12px 14px',
                             background: isSelected
-                              ? 'rgba(10, 132, 255, 0.22)'
-                              : 'rgba(255, 255, 255, 0.03)',
-                            border: isSelected
-                              ? '1px solid rgba(100, 210, 255, 0.5)'
-                              : '1px solid rgba(255, 255, 255, 0.06)',
+                              ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.44), rgba(13, 44, 142, 0.62))'
+                              : 'rgba(13, 44, 142, 0.24)',
+                            border: 'none',
+                            boxShadow: isSelected ? '0 8px 20px -8px rgba(59, 130, 246, 0.45)' : 'none',
                             transition: 'all 0.2s ease',
                           }}
                         >
@@ -533,8 +573,8 @@ export const LandingPage: React.FC = () => {
                       <div
                         className="p-3 h-100 rounded-3 d-flex flex-column justify-content-between"
                         style={{
-                          background: 'rgba(15, 23, 42, 0.75)',
-                          border: '1px solid rgba(100, 210, 255, 0.3)',
+                          background: 'rgba(9, 23, 71, 0.8)',
+                          border: '1px solid rgba(125, 178, 255, 0.36)',
                         }}
                       >
                         <div>
@@ -552,11 +592,11 @@ export const LandingPage: React.FC = () => {
                           <div className="mb-3">
                             <div className="d-flex justify-content-between small mb-1">
                               <span className="text-secondary">Vulnerability Index</span>
-                              <span className="fw-bold font-monospace" style={{ color: currentZone.riskScore >= 80 ? '#FF453A' : '#64D2FF' }}>
+                              <span className="fw-bold font-monospace" style={{ color: currentZone.riskScore >= 80 ? '#FF453A' : '#7DB2FF' }}>
                                 {currentZone.riskScore}%
                               </span>
                             </div>
-                            <div className="progress" style={{ height: '6px', background: 'rgba(255,255,255,0.1)' }}>
+                            <div className="progress" style={{ height: '6px', background: 'rgba(230,240,255,0.12)' }}>
                               <div
                                 className="progress-bar"
                                 style={{
@@ -564,7 +604,7 @@ export const LandingPage: React.FC = () => {
                                   background:
                                     currentZone.riskScore >= 80
                                       ? 'linear-gradient(90deg, #FF9F0A, #FF453A)'
-                                      : 'linear-gradient(90deg, #0A84FF, #64D2FF)',
+                                      : 'linear-gradient(90deg, #3B82F6, #7DB2FF)',
                                 }}
                               />
                             </div>
@@ -572,11 +612,15 @@ export const LandingPage: React.FC = () => {
                         </div>
 
                         <div className="d-flex gap-2 mt-2">
-                          <Link to="/live-map" className="btn btn-sm btn-primary w-100 fw-semibold">
-                            <i className="bi bi-compass me-1" /> Inspect in 3D Map
+                          <Link to="/live-map" className="text-decoration-none w-100">
+                            <GlassButton variant="primary" size="sm" icon="compass" className="w-100">
+                              Inspect in 3D Map
+                            </GlassButton>
                           </Link>
-                          <Link to="/dashboard" className="btn btn-sm btn-outline-light w-100 fw-semibold">
-                            <i className="bi bi-shield me-1" /> View Incidents
+                          <Link to="/dashboard" className="text-decoration-none w-100">
+                            <GlassButton variant="secondary" size="sm" icon="shield" className="w-100">
+                              View Incidents
+                            </GlassButton>
                           </Link>
                         </div>
                       </div>
@@ -623,8 +667,8 @@ export const LandingPage: React.FC = () => {
                     width: '40px',
                     height: '40px',
                     borderRadius: '10px',
-                    background: 'rgba(10, 132, 255, 0.2)',
-                    color: '#0A84FF',
+                    background: 'rgba(59, 130, 246, 0.22)',
+                    color: '#7DB2FF',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -651,8 +695,8 @@ export const LandingPage: React.FC = () => {
                     width: '40px',
                     height: '40px',
                     borderRadius: '10px',
-                    background: 'rgba(191, 90, 242, 0.2)',
-                    color: '#BF5AF2',
+                    background: 'rgba(23, 70, 162, 0.36)',
+                    color: '#E6F0FF',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -677,10 +721,10 @@ export const LandingPage: React.FC = () => {
 
       {/* ── SECTION 3: MULTI-MODAL AI PIPELINE ───────────────── */}
       <section className="py-5 my-4">
-        <div className="text-center mb-5">
+        <FadeContent effect="fade" duration={0.65} trigger="scroll" className="text-center mb-5">
           <span
             className="text-uppercase fw-semibold small"
-            style={{ color: '#64D2FF', letterSpacing: '0.12em' }}
+            style={{ color: '#7DB2FF', letterSpacing: '0.12em' }}
           >
             AUTONOMOUS TRIAGE ENGINE
           </span>
@@ -689,9 +733,9 @@ export const LandingPage: React.FC = () => {
             From camera sensor to field work order in seconds. Eliminating manual dispatch delays
             with state-of-the-art vision models and perceptual clustering.
           </p>
-        </div>
+        </FadeContent>
 
-        <div className="row g-4">
+        <AnimatedContent className="row g-4" distance={34} duration={0.7} stagger={0.08} trigger="scroll">
           <div className="col-12 col-md-4">
             <GlassCard tier="strong" depth="3d" stepNumber="01" statusDot="primary" className="p-4 h-100">
               <div
@@ -699,9 +743,9 @@ export const LandingPage: React.FC = () => {
                   width: '52px',
                   height: '52px',
                   borderRadius: '16px',
-                  background: 'rgba(82, 127, 199, 0.2)',
-                  color: '#9FC9FF',
-                  border: '1px solid rgba(159, 201, 255, 0.3)',
+                  background: 'rgba(59, 130, 246, 0.24)',
+                  color: '#7DB2FF',
+                  border: '1px solid rgba(125, 178, 255, 0.38)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -713,13 +757,13 @@ export const LandingPage: React.FC = () => {
               </div>
               <h5 className="fw-bold mb-2 text-white">Autonomous Visual Triage</h5>
               <p className="text-secondary small mb-3">
-                Classifies 17+ municipal hazard classes from citizen photos with 96%+ accuracy.
-                Calculates bounding boxes, surface degradation, and severity indices automatically.
+                Detects road damage, potholes, waste piles, overflowing bins, waterlogging, and
+                electrical hazards from citizen photos while keeping human confirmation in control.
               </p>
               <div className="d-flex flex-wrap gap-1">
-                <span className="badge bg-secondary bg-opacity-25 text-secondary small">YOLOv8</span>
+                <span className="badge bg-secondary bg-opacity-25 text-secondary small">YOLO26n</span>
                 <span className="badge bg-secondary bg-opacity-25 text-secondary small">
-                  Transfer Learning
+                  Human Verification
                 </span>
                 <span className="badge bg-secondary bg-opacity-25 text-secondary small">
                   Image Hash Dedup
@@ -735,9 +779,9 @@ export const LandingPage: React.FC = () => {
                   width: '52px',
                   height: '52px',
                   borderRadius: '16px',
-                  background: 'rgba(159, 201, 255, 0.18)',
-                  color: '#9FC9FF',
-                  border: '1px solid rgba(159, 201, 255, 0.35)',
+                  background: 'rgba(125, 178, 255, 0.2)',
+                  color: '#E6F0FF',
+                  border: '1px solid rgba(125, 178, 255, 0.42)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -801,7 +845,7 @@ export const LandingPage: React.FC = () => {
               </div>
             </GlassCard>
           </div>
-        </div>
+        </AnimatedContent>
       </section>
 
       {/* ── SECTION 4: CONNECTED ECOSYSTEM ROLES ─────────────── */}
@@ -810,25 +854,56 @@ export const LandingPage: React.FC = () => {
           <div>
             <span
               className="text-uppercase fw-semibold small"
-              style={{ color: '#64D2FF', letterSpacing: '0.1em' }}
+              style={{ color: '#7DB2FF', letterSpacing: '0.1em' }}
             >
               CONNECTED ECOSYSTEM
             </span>
             <h3 className="fw-bold mt-1">One Platform, Tailored for Every Persona</h3>
           </div>
-          <GlassSegmentedControl
-            value={activeTab}
-            onChange={(val) => setActiveTab(val as any)}
-            options={[
-              { value: 'citizen', label: 'Citizens', icon: 'person' },
-              { value: 'worker', label: 'Field Workers', icon: 'tools' },
-              { value: 'officer', label: 'Command & Officers', icon: 'building-gear' },
-              { value: 'admin', label: 'Admin & Security', icon: 'shield-lock' },
-            ]}
-          />
+          <div className="position-relative" style={{ zIndex: 12, maxWidth: '100%' }}>
+            <GlassSurface tier="soft" borderRadius={999} className="p-1" style={{ overflowX: 'auto', scrollbarWidth: 'none' }}>
+              <PillNav
+                ariaLabel="Platform personas"
+                theme="dark"
+                layout="joined"
+                size="sm"
+                surface="none"
+                itemStyle="plain"
+                hoverEffect="glide"
+                indicator="pill"
+                collapse="never"
+                intro={false}
+                highlightColor="#3B82F6"
+                highlightTextColor="#E6F0FF"
+                textColor="#A9C5F5"
+                activeHref={`#persona-${activeTab}`}
+                items={[
+                  { value: 'citizen', label: 'Citizens', icon: 'person' },
+                  { value: 'worker', label: 'Field Workers', icon: 'tools' },
+                  { value: 'officer', label: 'Command & Officers', icon: 'building-gear' },
+                  { value: 'admin', label: 'Admin & Security', icon: 'shield-lock' },
+                ].map((opt) => ({
+                  label: opt.label,
+                  href: `#persona-${opt.value}`,
+                  icon: <i className={`bi bi-${opt.icon}`} style={{ fontSize: '0.78rem' }} />,
+                }))}
+                onItemClick={(_pill, idx, event) => {
+                  event.preventDefault();
+                  const tabs = ['citizen', 'worker', 'officer', 'admin'] as const;
+                  if (tabs[idx]) setActiveTab(tabs[idx]);
+                }}
+              />
+            </GlassSurface>
+          </div>
         </div>
 
-        <div className="row g-4">
+        <AnimatedContent
+          className="row g-4"
+          distance={48}
+          duration={0.75}
+          stagger={0.09}
+          trigger="scroll"
+        >
           <div className="col-12 col-md-6 col-lg-3">
             <GlassCard
               tier="strong"
@@ -837,8 +912,8 @@ export const LandingPage: React.FC = () => {
               statusDot="ice"
               className="p-4 h-100"
               style={{
-                borderColor: activeTab === 'citizen' ? 'rgba(159, 201, 255, 0.45)' : undefined,
-                boxShadow: activeTab === 'citizen' ? '0 12px 36px rgba(82, 127, 199, 0.25)' : undefined,
+                borderColor: activeTab === 'citizen' ? 'rgba(125, 178, 255, 0.55)' : undefined,
+                boxShadow: activeTab === 'citizen' ? '0 12px 36px rgba(59, 130, 246, 0.3)' : undefined,
               }}
             >
               <div className="d-flex align-items-center gap-2 mb-3">
@@ -887,12 +962,12 @@ export const LandingPage: React.FC = () => {
               statusDot="primary"
               className="p-4 h-100"
               style={{
-                borderColor: activeTab === 'officer' ? 'rgba(82, 127, 199, 0.45)' : undefined,
-                boxShadow: activeTab === 'officer' ? '0 12px 36px rgba(82, 127, 199, 0.25)' : undefined,
+                borderColor: activeTab === 'officer' ? 'rgba(59, 130, 246, 0.55)' : undefined,
+                boxShadow: activeTab === 'officer' ? '0 12px 36px rgba(59, 130, 246, 0.3)' : undefined,
               }}
             >
               <div className="d-flex align-items-center gap-2 mb-3">
-                <i className="bi bi-building-gear fs-3" style={{ color: '#527FC7' }} />
+                <i className="bi bi-building-gear fs-3" style={{ color: '#7DB2FF' }} />
                 <h6 className="fw-bold mb-0 text-white">Officers & Managers</h6>
               </div>
               <ul className="text-secondary small ps-3 mb-0 d-flex flex-column gap-2">
@@ -928,67 +1003,52 @@ export const LandingPage: React.FC = () => {
               </ul>
             </GlassCard>
           </div>
-        </div>
+        </AnimatedContent>
       </section>
 
-      {/* ── SECTION 5: 1-CLICK DEMO PERSONA LAUNCHPAD ────────── */}
+      {/* ── SECTION 5: AUTHENTICATED PORTAL ACCESS ─────────────── */}
       <section className="my-5">
-        <GlassSurface tier="ultra" depth="3d" glow className="p-4 p-lg-5 text-center">
-          <span
-            className="text-uppercase fw-semibold small d-inline-block mb-2"
-            style={{ color: '#9FC9FF', letterSpacing: '0.12em' }}
+        <FadeContent effect="fade" duration={0.6} trigger="scroll" className="w-100">
+          <GlassSurface
+            tier="ultra"
+            depth="3d"
+            glow
+            borderRadius={28}
+            distortionScale={-140}
+            displace={0.35}
+            backgroundOpacity={0.08}
+            className="p-4 p-lg-5 text-center w-100"
           >
-            MUNICIPAL MULTI-TENANT SIMULATOR
-          </span>
-          <h3 className="fw-bold mb-2 text-white">Explore Civiora with Pre-Configured Demo Accounts</h3>
-          <p className="text-secondary mx-auto mb-4" style={{ maxWidth: '640px' }}>
-            Experience the spatial command platform from any operational perspective. All demo accounts use the standard password{' '}
-            <code
-              className="px-2 py-1 rounded font-monospace"
-              style={{
-                color: '#9FC9FF',
-                background: 'rgba(82, 127, 199, 0.15)',
-                border: '1px solid rgba(159, 201, 255, 0.2)',
-              }}
+            <span
+              className="text-uppercase fw-semibold small d-inline-block mb-2"
+              style={{ color: '#7DB2FF', letterSpacing: '0.12em' }}
             >
-              CivicPulse@2026
-            </code>
-            .
-          </p>
+              ROLE-BASED CIVIC COMMAND ARCHITECTURE
+            </span>
+            <h3 className="fw-bold mb-2 text-white">Ready to Access Civiora Municipal Operations?</h3>
+            <p className="text-secondary mx-auto mb-4" style={{ maxWidth: '640px' }}>
+              Citizens can register immediately to submit geotagged civic reports. Municipal officials, department managers, field workers, moderators, and security auditors sign in through server-verified credentials.
+            </p>
 
-          <div className="d-flex flex-wrap justify-content-center gap-2">
-            <Link to="/login?email=citizen@civicpulse.demo">
-              <GlassButton variant="secondary" size="sm" icon="person">
-                Citizen (Priya)
-              </GlassButton>
-            </Link>
-            <Link to="/login?email=worker@civicpulse.demo">
-              <GlassButton variant="secondary" size="sm" icon="tools">
-                Field Worker (Rajesh)
-              </GlassButton>
-            </Link>
-            <Link to="/login?email=officer@civicpulse.demo">
-              <GlassButton variant="secondary" size="sm" icon="person-badge">
-                Officer (Anita)
-              </GlassButton>
-            </Link>
-            <Link to="/login?email=manager@civicpulse.demo">
-              <GlassButton variant="ice" size="sm" icon="speedometer2">
-                Manager (Vikram)
-              </GlassButton>
-            </Link>
-            <Link to="/login?email=emergency@civicpulse.demo">
-              <GlassButton variant="danger" size="sm" icon="exclamation-triangle">
-                Emergency (Meera)
-              </GlassButton>
-            </Link>
-            <Link to="/login?email=admin@civicpulse.demo">
-              <GlassButton variant="primary" size="sm" icon="shield-shaded" glow>
-                System Admin (Suresh)
-              </GlassButton>
-            </Link>
-          </div>
-        </GlassSurface>
+            <div className="d-flex flex-wrap justify-content-center gap-3">
+              <Link to="/login">
+                <GlassButton variant="primary" size="md" icon="shield-lock-fill" glow>
+                  Sign In to Portal
+                </GlassButton>
+              </Link>
+              <Link to="/register">
+                <GlassButton variant="ice" size="md" icon="person-plus">
+                  Register Citizen Account
+                </GlassButton>
+              </Link>
+              <Link to="/live-map">
+                <GlassButton variant="secondary" size="md" icon="map">
+                  Explore City Telemetry Map
+                </GlassButton>
+              </Link>
+            </div>
+          </GlassSurface>
+        </FadeContent>
       </section>
     </div>
   );

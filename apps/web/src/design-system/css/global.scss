@@ -7,79 +7,101 @@
 
 :root {
   // Shared System Typography
-  --cp-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+  --cp-font-sans: 'Plus Jakarta Sans', 'Manrope', 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+  --cp-font-display: 'Plus Jakarta Sans', 'Manrope', 'Inter', sans-serif;
   --cp-font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', monospace;
 
   // Radii
   --cp-radius-xs: 8px;
   --cp-radius-sm: 12px;
-  --cp-radius-md: 18px;
-  --cp-radius-lg: 24px;
-  --cp-radius-xl: 32px;
-  --cp-radius-2xl: 42px;
+  --cp-radius-md: 16px;
+  --cp-radius-lg: 20px;
+  --cp-radius-xl: 28px;
+  --cp-radius-2xl: 36px;
   --cp-radius-pill: 9999px;
 
   // Spring Transitions
   --cp-transition-micro: 140ms cubic-bezier(0.19, 1, 0.22, 1);
-  --cp-transition-fast: 240ms cubic-bezier(0.16, 1, 0.3, 1);
-  --cp-transition-base: 360ms cubic-bezier(0.16, 1, 0.3, 1);
-  --cp-transition-spatial: 520ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  --cp-transition-fast: 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  --cp-transition-base: 320ms cubic-bezier(0.16, 1, 0.3, 1);
+  --cp-transition-spatial: 480ms cubic-bezier(0.34, 1.56, 0.64, 1);
 
-  // Common Accents (Calibrated to Civiora Dark Navy Reference)
-  --cp-accent-primary: #527FC7;
-  --cp-accent-primary-hover: #6392DF;
-  --cp-accent-primary-dark: #375994;
-  --cp-accent-ice: #9FC9FF;
-  --cp-accent-cyan: #64B5F6;
-  --cp-accent-success: #30D158;
-  --cp-accent-warning: #FF9F0A;
-  --cp-accent-danger: #FF453A;
-  --cp-accent-purple: #9D84FF;
+  // 04. Royal Sapphire Core Palette
+  // #091747 | #0D2C8E | #1746A2 | #3B82F6 | #7DB2FF | #E6F0FF
+  --cp-sapphire-deep: #091747;
+  --cp-sapphire-imperial: #0D2C8E;
+  --cp-sapphire-cobalt: #1746A2;
+  --cp-sapphire-electric: #3B82F6;
+  --cp-sapphire-ice: #7DB2FF;
+  --cp-sapphire-frost: #E6F0FF;
+
+  --cp-accent-primary: #3B82F6;
+  --cp-accent-primary-hover: #7DB2FF;
+  --cp-accent-primary-dark: #0D2C8E;
+  --cp-accent-ice: #E6F0FF;
+  --cp-accent-cyan: #7DB2FF;
+  --cp-accent-success: #21D98B;
+  --cp-accent-warning: #FFB547;
+  --cp-accent-danger: #FF536B;
+  --cp-accent-purple: #1746A2;
+  --cp-accent-lavender: #7DB2FF;
 }
 
-// ── Dark Theme (Authoritative Civiora Spatial Dark Navy) ───
+// ── Dark Theme (04. Royal Sapphire Rich Blue Spec) ───────────
 :root, [data-theme='dark'] {
-  --cp-bg-canvas: #050A14;
-  --cp-bg-surface: #081326;
-  --cp-bg-elevated: #0C1930;
-  --cp-bg-glass-tint: #10213A;
+  --cp-bg-canvas: #091747;
+  --cp-bg-surface: #0D2C8E;
+  --cp-bg-elevated: #1746A2;
+  --cp-bg-glass-tint: #1746A2;
 
-  // Multi-tier Glass Backgrounds
-  --cp-glass-ultra-bg: rgba(12, 25, 48, 0.72);
-  --cp-glass-strong-bg: rgba(10, 21, 40, 0.62);
-  --cp-glass-medium-bg: rgba(8, 19, 38, 0.50);
-  --cp-glass-soft-bg: rgba(6, 15, 30, 0.38);
-  --cp-glass-hover-bg: rgba(16, 33, 58, 0.78);
-  --cp-glass-nav-bg: rgba(5, 10, 20, 0.82);
-  --cp-input-bg: rgba(8, 17, 34, 0.65);
+  // Multi-tier Frosted Glass Backgrounds (Cirrus-inspired Frosted Sapphire)
+  --cp-glass-ultra-bg: linear-gradient(135deg, rgba(23, 70, 162, 0.58) 0%, rgba(9, 23, 71, 0.78) 100%);
+  --cp-glass-strong-bg: linear-gradient(135deg, rgba(23, 70, 162, 0.48) 0%, rgba(13, 44, 142, 0.64) 100%);
+  --cp-glass-medium-bg: linear-gradient(135deg, rgba(23, 70, 162, 0.38) 0%, rgba(9, 23, 71, 0.58) 100%);
+  --cp-glass-soft-bg: linear-gradient(135deg, rgba(23, 70, 162, 0.24) 0%, rgba(13, 44, 142, 0.34) 100%);
+  --cp-glass-hover-bg: linear-gradient(135deg, rgba(59, 130, 246, 0.38) 0%, rgba(23, 70, 162, 0.62) 100%);
+  --cp-glass-nav-bg: linear-gradient(135deg, rgba(23, 70, 162, 0.5) 0%, rgba(9, 23, 71, 0.72) 100%);
+  --cp-input-bg: rgba(9, 23, 71, 0.66);
 
-  // Specular Highlights & Luminous Borders
-  --cp-glass-ultra-border: rgba(159, 201, 255, 0.18);
-  --cp-glass-border: rgba(159, 201, 255, 0.11);
-  --cp-glass-border-subtle: rgba(255, 255, 255, 0.06);
-  --cp-glass-border-hover: rgba(159, 201, 255, 0.38);
+  // Subtle Sapphire Hairlines (Removes harsh white borders)
+  --cp-glass-ultra-border: rgba(125, 178, 255, 0.1);
+  --cp-glass-border: rgba(125, 178, 255, 0.08);
+  --cp-glass-border-subtle: rgba(125, 178, 255, 0.05);
+  --cp-glass-border-hover: rgba(59, 130, 246, 0.38);
 
-  --cp-glass-specular-top: rgba(255, 255, 255, 0.28);
-  --cp-glass-specular-crest: rgba(159, 201, 255, 0.45);
-  --cp-glass-specular-bottom: rgba(0, 0, 0, 0.55);
+  --cp-glass-specular-top: rgba(125, 178, 255, 0.1);
+  --cp-glass-specular-crest: rgba(125, 178, 255, 0.24);
+  --cp-glass-specular-bottom: rgba(4, 10, 32, 0.45);
 
-  --cp-accent-primary-border: rgba(82, 127, 199, 0.45);
-  --cp-accent-primary-glow: rgba(82, 127, 199, 0.28);
-  --cp-accent-ice-glow: rgba(159, 201, 255, 0.32);
-  --cp-ambient-glow: rgba(82, 127, 199, 0.12);
+  --cp-accent-primary-border: rgba(59, 130, 246, 0.5);
+  --cp-accent-primary-glow: rgba(59, 130, 246, 0.32);
+  --cp-accent-ice-glow: rgba(125, 178, 255, 0.34);
+  --cp-ambient-glow: rgba(23, 70, 162, 0.24);
 
-  // Text Hierarchy (Authoritative High-Contrast Palette)
-  --cp-text-primary: #F3F6FC;
-  --cp-text-secondary: #A1AEC2;
-  --cp-text-tertiary: #6F7D93;
-  --cp-text-muted: #515E72;
+  // Text Hierarchy (Frost White-Blue High-Contrast Palette)
+  --cp-text-primary: #E6F0FF;
+  --cp-text-secondary: #A9C5F5;
+  --cp-text-tertiary: #7DB2FF;
+  --cp-text-muted: #5F8AD1;
 
-  // Shadows (Navy-Tinted Depth)
-  --cp-shadow-color-soft: rgba(2, 6, 14, 0.45);
-  --cp-shadow-color-medium: rgba(2, 6, 14, 0.70);
-  --cp-shadow-color-heavy: rgba(2, 6, 14, 0.90);
+  // Shadows (Deep Sapphire Depth)
+  --cp-shadow-color-soft: rgba(4, 11, 38, 0.52);
+  --cp-shadow-color-medium: rgba(4, 11, 38, 0.74);
+  --cp-shadow-color-heavy: rgba(3, 8, 28, 0.92);
 
-  --cp-grid-line: rgba(159, 201, 255, 0.025);
+  --cp-grid-line: rgba(125, 178, 255, 0.04);
+
+  // Bootstrap 5 Runtime Harmonization to Royal Sapphire
+  --bs-body-bg: #091747;
+  --bs-body-color: #E6F0FF;
+  --bs-primary: #3B82F6;
+  --bs-primary-rgb: 59, 130, 246;
+  --bs-info: #7DB2FF;
+  --bs-info-rgb: 125, 178, 255;
+  --bs-dark: #091747;
+  --bs-dark-rgb: 9, 23, 71;
+  --bs-secondary-color: #A9C5F5;
+  --bs-border-color: rgba(125, 178, 255, 0.22);
 }
 
 // ── Light Theme (Frost Ice-Blue Glass Variant) ─────────────
@@ -187,4 +209,112 @@ a {
 // Code / Monospace Styling
 code, kbd, samp, pre {
   font-family: var(--cp-font-mono);
+}
+
+.cp-metric-num {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--cp-font-display);
+}
+
+.cp-cosmic-gradient-text {
+  background: linear-gradient(135deg, #E6F0FF 0%, #7DB2FF 52%, #3B82F6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.cp-divider-glow {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.45), rgba(125, 178, 255, 0.38), transparent);
+}
+
+.text-secondary {
+  color: var(--cp-text-secondary) !important;
+}
+
+.text-info {
+  color: #7DB2FF !important;
+}
+
+.text-primary {
+  color: #3B82F6 !important;
+}
+
+.text-white, .text-light {
+  color: #E6F0FF !important;
+}
+
+.bg-dark {
+  background-color: rgba(9, 23, 71, 0.92) !important;
+}
+
+.border-secondary {
+  border-color: rgba(125, 178, 255, 0.26) !important;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #3B82F6 0%, #1746A2 100%) !important;
+  border-color: rgba(125, 178, 255, 0.45) !important;
+  color: #E6F0FF !important;
+  box-shadow: 0 4px 16px rgba(59, 130, 246, 0.32);
+
+  &:hover, &:focus {
+    background: linear-gradient(135deg, #7DB2FF 0%, #3B82F6 100%) !important;
+    color: #091747 !important;
+  }
+}
+
+.btn-outline-info {
+  color: #7DB2FF !important;
+  border-color: rgba(125, 178, 255, 0.42) !important;
+
+  &:hover, &:focus, &.active {
+    background-color: #1746A2 !important;
+    border-color: #3B82F6 !important;
+    color: #E6F0FF !important;
+  }
+}
+
+.badge.bg-info {
+  background-color: #7DB2FF !important;
+  color: #091747 !important;
+}
+
+.badge.bg-primary {
+  background-color: #3B82F6 !important;
+  color: #E6F0FF !important;
+}
+
+.nav-tabs, .nav-pills {
+  border-color: transparent;
+
+  .nav-link {
+    color: #A9C5F5;
+    border: 0 !important;
+    border-radius: 999px;
+
+    &:hover {
+      color: #E6F0FF;
+      background: rgba(23, 70, 162, 0.38);
+    }
+
+    &.active {
+      color: #E6F0FF !important;
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.55), rgba(13, 44, 142, 0.88)) !important;
+      box-shadow: 0 8px 20px -6px rgba(59, 130, 246, 0.45);
+    }
+  }
+}
+
+.form-control:focus, .form-select:focus {
+  border-color: #3B82F6 !important;
+  box-shadow: 0 0 0 0.2rem rgba(59, 130, 246, 0.28) !important;
+}
+
+.table {
+  --bs-table-bg: transparent;
+  --bs-table-color: #E6F0FF;
+  --bs-table-hover-bg: rgba(23, 70, 162, 0.26);
+  --bs-table-hover-color: #E6F0FF;
+  --bs-table-border-color: rgba(125, 178, 255, 0.16);
 }

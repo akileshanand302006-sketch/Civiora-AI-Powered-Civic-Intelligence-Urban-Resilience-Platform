@@ -27,6 +27,12 @@ export interface IContactInquiry extends Document {
   message: string;
   incidentId?: Types.ObjectId;
   incidentNumber?: string;
+  attachment?: {
+    name: string;
+    mimeType?: string;
+    size?: number;
+  };
+  privacyAccepted?: boolean;
   status: ContactInquiryStatus;
   emailMessageId?: string;
   clientIp?: string;
@@ -80,6 +86,15 @@ const contactInquirySchema = new Schema<IContactInquiry>(
     incidentNumber: {
       type: String,
       trim: true,
+    },
+    attachment: {
+      name: { type: String, trim: true, maxlength: 255 },
+      mimeType: { type: String, trim: true, maxlength: 120 },
+      size: { type: Number, min: 0 },
+    },
+    privacyAccepted: {
+      type: Boolean,
+      default: false,
     },
     status: {
       type: String,

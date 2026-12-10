@@ -72,7 +72,13 @@ services:
         value: 8000
       - key: CORS_ORIGINS
         value: https://civioraai.vercel.app,https://civiora.vercel.app,http://localhost:5173
-      - key: AI_API_KEY
+      - key: AI_REQUIRE_AUTH
+        value: "true"
+      - key: MODEL_VERSION
+        value: civiora-yolo26n-v1
+      - key: MODEL_PATH
+        value: models/best.pt
+      - key: AI_SERVICE_SECRET
         fromService:
           type: web
           name: civiora-api

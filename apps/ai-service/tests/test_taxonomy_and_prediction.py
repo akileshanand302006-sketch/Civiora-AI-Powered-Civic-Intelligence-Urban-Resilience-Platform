@@ -10,6 +10,7 @@ Validates:
 
 import pytest
 from PIL import Image
+from app.inference import inference_engine
 from app.models.yolo_detector import (
     YOLODetector,
     CIVIC_TAXONOMY,
@@ -20,6 +21,8 @@ from app.services.severity_engine import (
     DetectedHazard,
     CATEGORY_BASE_RISK,
 )
+
+RUNTIME_OK, RUNTIME_ERR, _ = inference_engine.check_runtime()
 
 CANONICAL_CATEGORIES = [
     "pothole",
@@ -97,6 +100,7 @@ def test_unknown_class_maps_to_other_with_uncertainty(detector):
     assert canonical == "other"
 
 
+@pytest.mark.skipif(not RUNTIME_OK, reason=f"PyTorch runtime unavailable on host: {RUNTIME_ERR}")
 def test_empty_image_detection_produces_zero_boxes(detector):
     """
     Verifies that a blank image produces 0 bounding boxes and flags uncertain=True.

@@ -1,0 +1,104 @@
+.specular-button {
+  --sb-radius: 18px;
+  --sb-tint: #3B82F6;
+  --sb-tint-opacity: 0.24;
+  --sb-blur: 14px;
+  --sb-text-color: #E6F0FF;
+
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  margin: 0;
+  border: 0;
+  border-radius: var(--sb-radius);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.005em;
+  color: var(--sb-text-color);
+  background: color-mix(in srgb, var(--sb-tint) calc(var(--sb-tint-opacity) * 100%), rgba(9, 23, 71, 0.36));
+  box-shadow: 0 12px 28px -14px rgba(3, 8, 28, 0.72);
+  -webkit-backdrop-filter: blur(var(--sb-blur)) saturate(165%);
+  backdrop-filter: blur(var(--sb-blur)) saturate(165%);
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background 0.22s ease,
+    box-shadow 0.22s ease,
+    filter 0.22s ease;
+}
+
+.specular-button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.specular-button:active {
+  transform: scale(0.97);
+}
+
+.specular-button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--sb-text-color) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.specular-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.specular-button:disabled:active {
+  transform: none;
+}
+
+.specular-button--xs {
+  padding: 6px 12px;
+  font-size: 0.76rem;
+}
+
+.specular-button--sm {
+  padding: 8px 16px;
+  font-size: 0.82rem;
+}
+
+.specular-button--md {
+  padding: 11px 22px;
+  font-size: 0.92rem;
+}
+
+.specular-button--lg {
+  padding: 15px 30px;
+  font-size: 1rem;
+}
+
+.specular-button--xl {
+  padding: 18px 36px;
+  font-size: 1.1rem;
+}
+
+.specular-button--icon {
+  padding: 0;
+}
+
+.specular-button__light {
+  position: absolute;
+  inset: -24px;
+  z-index: 1;
+  display: block;
+  width: calc(100% + 48px);
+  height: calc(100% + 48px);
+  pointer-events: none;
+}
+
+.specular-button__label {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+}

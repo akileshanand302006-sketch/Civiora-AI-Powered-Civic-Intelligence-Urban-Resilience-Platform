@@ -35,12 +35,10 @@ const envSchema = z.object({
   APP_URL: z.string().url().default('http://localhost:5173'),
   API_URL: z.string().url().default('http://localhost:4000'),
 
-  // MongoDB
+  // MongoDB (no embedded live credentials in repository defaults)
   MONGODB_URI: z
     .string()
-    .default(
-      'mongodb+srv://akileshanand302006_db_user:ihFDsbZcewnLkfiC@civiora-db.se5b7wx.mongodb.net/civiora?retryWrites=true&w=majority&appName=civiora-db'
-    ),
+    .default('mongodb://127.0.0.1:27017/civiora'),
 
   // Redis
   REDIS_URL: z.string().default('redis://localhost:6379'),
@@ -72,11 +70,15 @@ const envSchema = z.object({
   EMAIL_PROVIDER: z.enum(['resend', 'sendgrid', 'console']).default('resend'),
   EMAIL_API_KEY: z.string().default(''),
   EMAIL_FROM: z.string().default('onboarding@resend.dev'),
+  EMAIL_REPLY_TO: z.string().default(''),
   RESEND_API_KEY: z.string().default(''),
   RESEND_FROM_EMAIL: z.string().default('onboarding@resend.dev'),
+  RESEND_WEBHOOK_SECRET: z.string().default(''),
   MUNICIPAL_RECEIVER_EMAIL: z.string().default('akileshanand302006@gmail.com'),
   EMAIL_DELIVERY_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(false),
+  EMAIL_NOTIFICATIONS_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()).optional(),
   FRONTEND_URL: z.string().url().default('http://localhost:5173'),
+  APP_BASE_URL: z.string().url().optional(),
 
   // WebSocket
   WS_CORS_ORIGIN: z.string().default('http://localhost:5173'),

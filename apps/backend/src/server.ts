@@ -11,6 +11,7 @@ import { initSocketServer } from './socket/socketServer.js';
 import { logger } from './utils/logger.js';
 import { User } from './modules/users/user.model.js';
 import { runDatabaseSeed, ensureConfiguredRoleAccounts } from './seed/seed.js';
+import { startEmailOutboxWorker, stopEmailOutboxWorker } from './modules/notifications/emailNotification.service.js';
 
 async function bootstrap(): Promise<void> {
   logger.info(`
@@ -54,11 +55,15 @@ async function bootstrap(): Promise<void> {
   // Initialize Socket.IO real-time server
   initSocketServer(server);
 
+  // Start background Resend email outbox worker (retries failed/delayed transmissions with exponential backoff)
+  startEmailOutboxWorker(30_000);
+
   // Graceful shutdown
   const signals: NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
   for (const signal of signals) {
     process.on(signal, async () => {
       logger.info(`${signal} received. Starting graceful shutdown...`);
+      stopEmailOutboxWorker();
 
       server.close(async () => {
         logger.info('HTTP server closed');

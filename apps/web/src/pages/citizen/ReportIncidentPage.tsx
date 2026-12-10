@@ -16,19 +16,27 @@ import {
   StatusPill,
   GlassHazardDropdown,
 } from '../../design-system/components';
+import { AnimatedContent, FadeContent } from '../../components/reactbits';
 import { GoogleMapView } from '../../components/map/GoogleMapView';
+import { LocationAccuracyBadge } from '../../components/location/LocationAccuracyBadge';
+import { fetchApproximateIpFallback } from '../../services/location/locationService';
 import { optimizeImageForUpload } from '../../services/imageCompressionService';
 import {
-  ALL_INCIDENT_CATEGORIES,
   INCIDENT_CATEGORY_LABELS,
+  mapAiCategoryToCanonical,
   type IncidentCategory,
   type AIAnalysis,
   type ReportFormat,
 } from '@civicpulse/shared';
+import {
+  AIDetectionCard,
+  type DetectionOverlayBox,
+  type SegmentationOverlayMask,
+} from '../../components/ai/AIDetectionCard';
 import { downloadReportFile } from '../../utils/downloadReport';
 import { toast } from '../../stores/toastStore';
 
-type WizardStep = 'capture' | 'ai_scan' | 'details' | 'success';
+type WizardStep = 'capture' | 'details' | 'success';
 
 export const ReportIncidentPage: React.FC = () => {
   const navigate = useNavigate();
@@ -42,7 +50,6 @@ export const ReportIncidentPage: React.FC = () => {
   const [userConfirmedCategory, setUserConfirmedCategory] = useState<IncidentCategory | null>(null);
   const [aiConfidence, setAiConfidence] = useState<number | null>(null);
   const [isAiUncertain, setIsAiUncertain] = useState<boolean>(false);
-  const [aiWarnings, setAiWarnings] = useState<string[]>([]);
   const uploadSeqRef = useRef<number>(0);
 
   // Active Category Contract: confirmed selection takes precedence; fallback to AI prediction or unclassified 'other'
@@ -52,52 +59,59 @@ export const ReportIncidentPage: React.FC = () => {
   const [description, setDescription] = useState('');
   const [isEmergency, setIsEmergency] = useState(false);
   const [address, setAddress] = useState(
-    selectedLocation?.formattedAddress || 'Tamil Nadu Sector'
+    selectedLocation?.formattedAddress || ''
   );
   const [coordinates, setCoordinates] = useState<[number, number]>([
-    selectedLocation?.longitude || 77.0279,
-    selectedLocation?.latitude || 11.0289,
+    selectedLocation?.longitude ?? 77.0279,
+    selectedLocation?.latitude ?? 11.0289,
   ]);
+  const [hasExplicitLocationSelection, setHasExplicitLocationSelection] = useState<boolean>(
+    Boolean(selectedLocation && selectedLocation.source !== 'SAVED_LOCATION')
+  );
+  const [locationConfirmed, setLocationConfirmed] = useState<boolean>(false);
+  const [manuallyAdjusted, setManuallyAdjusted] = useState<boolean>(false);
+  const [locationSource, setLocationSource] = useState<'device' | 'cached' | 'ip' | 'manual'>(
+    selectedLocation?.source === 'CURRENT_GPS' ? 'cached' : 'manual'
+  );
   const [imagePreview, setImagePreview] = useState<string | null>(null);
 
   // Multi-stage AI Pipeline State
-  const [aiStage, setAiStage] = useState<number>(0);
   const [aiAnalysis, setAiAnalysis] = useState<AIAnalysis | null>(null);
+  const [aiScanning, setAiScanning] = useState<boolean>(false);
+  const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiModelVersion, setAiModelVersion] = useState<string | null>(null);
+  const [suggestedRawLabel, setSuggestedRawLabel] = useState<string | null>(null);
+  const [confidenceTier, setConfidenceTier] = useState<'high' | 'medium' | 'low' | 'unavailable'>('unavailable');
+  const [inferenceTimeMs, setInferenceTimeMs] = useState<number | null>(null);
+  const [segmentationMasks, setSegmentationMasks] = useState<SegmentationOverlayMask[]>([]);
   const [severityScore, setSeverityScore] = useState<number | null>(null);
-  const [severityReasons, setSeverityReasons] = useState<string[]>([]);
   const [reviewRequired, setReviewRequired] = useState<boolean>(false);
   const [aiInferenceId, setAiInferenceId] = useState<string | null>(null);
-  const [detectedBoxes, setDetectedBoxes] = useState<Array<{
-    x_min: number;
-    y_min: number;
-    x_max: number;
-    y_max: number;
-    label: string;
-    confidence: number;
-  }>>([]);
+  const [detectedBoxes, setDetectedBoxes] = useState<DetectionOverlayBox[]>([]);
+  const categorySectionRef = useRef<HTMLDivElement>(null);
 
   const [loading, setLoading] = useState(false);
   const [createdIncident, setCreatedIncident] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const aiStages = [
-    { label: 'YOLO11 Hazard Detection', desc: 'Running YOLO11 compact municipal object detector' },
-    { label: 'PaddleOCR Text Extraction', desc: 'Reading notices, regulatory signboards & emergency markers' },
-    { label: 'Qwen2.5-VL Scene Reasoning', desc: 'Extracting grounded physical narrative & safety risks' },
-    { label: 'CLIP & Damage Segmentation', desc: 'Generating 512-d embeddings & YOLO11-seg surface damage area' },
-  ];
-
   const handleImageFile = async (file: File) => {
     // 1. Mandatory Clear of Stale AI State on new image selection
     setAiAnalysis(null);
+    setAiScanning(true);
+    setAiAvailable(null);
+    setAiError(null);
+    setAiModelVersion(null);
+    setSuggestedRawLabel(null);
+    setConfidenceTier('unavailable');
+    setInferenceTimeMs(null);
+    setSegmentationMasks([]);
     setDetectedBoxes([]);
     setPredictedCategory(null);
     setUserConfirmedCategory(null);
     setAiConfidence(null);
     setIsAiUncertain(false);
-    setAiWarnings([]);
     setSeverityScore(null);
-    setSeverityReasons([]);
     setAiInferenceId(null);
 
     let targetFile = file;
@@ -105,160 +119,156 @@ export const ReportIncidentPage: React.FC = () => {
       const opt = await optimizeImageForUpload(file);
       targetFile = opt.file;
     } catch {
-      // Graceful fallback to original file if compression unavailable
       targetFile = file;
     }
     const url = URL.createObjectURL(targetFile);
     setImagePreview(url);
-    startAiScanSequence(targetFile);
+
+    // Non-blocking workflow: move straight into the details form while AI runs in background
+    setStep('details');
+    void startAiScanSequence(targetFile);
   };
 
   const startAiScanSequence = async (file?: File) => {
-    // Request Sequence Token to prevent race conditions & late-arriving responses
     const currentSeq = ++uploadSeqRef.current;
-    setStep('ai_scan');
-    setAiStage(0);
-
-    const t1 = setTimeout(() => setAiStage(1), 500);
-    const t2 = setTimeout(() => setAiStage(2), 1000);
-    const t3 = setTimeout(() => setAiStage(3), 1500);
-
-    let realResult: any = null;
-    if (file) {
-      try {
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('include_ocr', 'true');
-        formData.append('include_qwen', 'true');
-        formData.append('include_clip', 'true');
-        formData.append('include_segmentation', 'true');
-
-        const response = await api.post('/ai/analyze-image', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-
-        if (response.data?.success && response.data?.data) {
-          realResult = response.data.data;
-        }
-      } catch (err) {
-        console.warn('[Civiora AI] Inference service offline or deferred; citizen manual review mode enabled', err);
-      }
+    if (!file) {
+      setAiScanning(false);
+      setStep('details');
+      return;
     }
 
-    clearTimeout(t1);
-    clearTimeout(t2);
-    clearTimeout(t3);
-    setAiStage(3);
+    setAiScanning(true);
+    let realResult: any = null;
+    let serviceAvailable = false;
+    let failureMsg: string | null = null;
 
-    setTimeout(() => {
-      // Discard response if a newer image has been uploaded
-      if (currentSeq !== uploadSeqRef.current) {
-        return;
-      }
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('include_segmentation', 'true');
 
-      // Safe normalization against canonical taxonomy
-      const rawCat = (
-        realResult?.suggested_category ||
-        realResult?.primary_category ||
-        realResult?.primary_synthesis?.suggested_category
-      );
-
-      let canonicalCat: IncidentCategory = 'other';
-      if (rawCat && ALL_INCIDENT_CATEGORIES.includes(rawCat as IncidentCategory)) {
-        canonicalCat = rawCat as IncidentCategory;
-      } else if (rawCat === 'garbage') {
-        canonicalCat = 'garbage_accumulation';
-      } else if (rawCat === 'road_crack') {
-        canonicalCat = 'road_damage';
-      } else if (rawCat === 'drainage_obstruction') {
-        canonicalCat = 'drainage_blockage';
-      } else if (rawCat === 'damaged_streetlight') {
-        canonicalCat = 'broken_streetlight';
-      } else if (rawCat === 'damaged_traffic_sign') {
-        canonicalCat = 'damaged_traffic_signal';
-      } else if (rawCat === 'water_leak') {
-        canonicalCat = 'water_leakage';
-      }
-
-      // Real confidence extraction — strictly NO artificial 0.94 fallback
-      const rawConf: number | null = typeof realResult?.overall_confidence === 'number'
-        ? realResult.overall_confidence
-        : (typeof realResult?.primary_synthesis?.confidence === 'number'
-          ? realResult.primary_synthesis.confidence
-          : null);
-
-      const isUncertainFlag = Boolean(
-        realResult?.uncertain ||
-        canonicalCat === 'other' ||
-        (rawConf !== null && rawConf < 0.40) ||
-        !realResult
-      );
-
-      // Real bounding box extraction — strictly NO fabricated demo boxes
-      const yoloDetections: any[] = realResult?.stages?.detector_yolo11?.detections || [];
-      const realBoxes = yoloDetections.map((d: any) => ({
-        x_min: Math.max(0, Math.min(1, d.box?.x_min ?? 0)),
-        y_min: Math.max(0, Math.min(1, d.box?.y_min ?? 0)),
-        x_max: Math.max(0, Math.min(1, d.box?.x_max ?? 1)),
-        y_max: Math.max(0, Math.min(1, d.box?.y_max ?? 1)),
-        label: d.canonical_category || d.raw_label || canonicalCat,
-        confidence: typeof d.confidence === 'number' ? d.confidence : (rawConf ?? 0),
-      }));
-
-      const qwenDesc = realResult?.stages?.qwen2_5_vl?.structured_output?.image_description;
-      const ocrText = realResult?.stages?.ocr_text?.full_text;
-      const detectedObjs = yoloDetections.map((d: any) => d.canonical_category || d.raw_label);
-
-      setPredictedCategory(canonicalCat);
-      setUserConfirmedCategory((prev) => prev || (canonicalCat !== 'other' ? canonicalCat : null));
-      setAiConfidence(rawConf);
-      setIsAiUncertain(isUncertainFlag);
-      setDetectedBoxes(realBoxes);
-
-      const sevAssessment = realResult?.severity_assessment || realResult?.primary_synthesis?.severity_assessment;
-      const score = realResult?.severity_score ?? sevAssessment?.score ?? (isUncertainFlag ? 25 : 55);
-      const reasons = realResult?.review_reasons ?? sevAssessment?.reasons ?? (
-        isUncertainFlag
-          ? ['Visual sensor confidence below verified threshold', 'Requires citizen category confirmation']
-          : [`Identified ${INCIDENT_CATEGORY_LABELS[canonicalCat] || canonicalCat} hazard`, 'Surface geometry verified across visual sensor pipeline']
-      );
-
-      setSeverityScore(score);
-      setSeverityReasons(reasons);
-      setReviewRequired(realResult?.human_review_required ?? isUncertainFlag);
-      setAiInferenceId(realResult?.saved_inference_id ?? null);
-      setAiWarnings(realResult?.warnings ?? (isUncertainFlag ? ['AI model could not confidently identify this image. Please review and confirm the category.'] : []));
-
-      setAiAnalysis({
-        category: canonicalCat,
-        confidence: rawConf ?? 0.0,
-        severity: (realResult?.recommended_severity as any) || (isEmergency ? 'critical' : isUncertainFlag ? 'low' : 'medium'),
-        detectedObjects: detectedObjs.length > 0 ? detectedObjs : (canonicalCat !== 'other' ? [canonicalCat] : []),
-        nlpExtraction: {
-          category: canonicalCat,
-          issue: qwenDesc || (isUncertainFlag ? 'Unclassified scene requiring citizen verification' : `Detected ${INCIDENT_CATEGORY_LABELS[canonicalCat] || canonicalCat}`),
-          severity: (realResult?.recommended_severity as any) || (isEmergency ? 'critical' : isUncertainFlag ? 'low' : 'medium'),
-          impact: ocrText ? `Notice: ${ocrText}` : (isUncertainFlag ? 'Visual triage awaiting manual inspection' : 'Surface hazard affecting transit corridor'),
-          potentialRisk: realResult?.stages?.qwen2_5_vl?.structured_output?.potential_obstruction_or_safety_concerns?.[0] || 'Requires municipal field triage',
-        },
-        processedAt: new Date().toISOString(),
-        modelVersion: realResult?.model_version || 'Civiora-YOLO11-Multimodal-v1.0',
+      const response = await api.post('/ai/predict', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      if (qwenDesc) {
-        setDescription(qwenDesc);
-      } else if (!isUncertainFlag) {
-        setDescription((prev) => prev || `Identified ${INCIDENT_CATEGORY_LABELS[canonicalCat] || canonicalCat} requiring prompt municipal triage.`);
+      if (response.data?.success && response.data?.data) {
+        realResult = response.data.data;
+        serviceAvailable = Boolean(response.data.aiAvailable ?? !response.data.fallback);
+        if (!serviceAvailable && realResult?.review_reasons?.length) {
+          failureMsg = realResult.review_reasons[0];
+        }
       }
+    } catch (err: any) {
+      failureMsg =
+        err?.response?.data?.error?.message ||
+        'AI detection service is currently unreachable';
+      console.warn('[Civiora AI] Inference service offline or deferred; manual review mode enabled', err);
+    }
 
-      if (!isUncertainFlag && canonicalCat !== 'other') {
-        setTitle((prev) => prev || `Reported ${INCIDENT_CATEGORY_LABELS[canonicalCat] || canonicalCat}`);
-      } else {
-        setTitle((prev) => prev || 'Civic Hazard Inspection');
-      }
+    if (currentSeq !== uploadSeqRef.current) {
+      return;
+    }
 
-      setStep('details');
-    }, 600);
+    setAiScanning(false);
+    setAiAvailable(serviceAvailable);
+    setAiError(failureMsg);
+
+    const rawLabel = realResult?.suggested_category || null;
+    setSuggestedRawLabel(rawLabel);
+
+    const rawCat =
+      realResult?.primary_category ||
+      realResult?.suggested_category ||
+      realResult?.primary_synthesis?.suggested_category;
+    const canonicalCat: IncidentCategory = mapAiCategoryToCanonical(rawCat);
+
+    const rawConf: number | null =
+      typeof realResult?.overall_confidence === 'number'
+        ? realResult.overall_confidence
+        : null;
+
+    const resolvedTier: 'high' | 'medium' | 'low' | 'unavailable' =
+      realResult?.confidence_tier ||
+      (!serviceAvailable
+        ? 'unavailable'
+        : rawConf === null || rawConf < 0.25 || canonicalCat === 'other'
+        ? 'low'
+        : rawConf >= 0.65
+        ? 'high'
+        : 'medium');
+    setConfidenceTier(resolvedTier);
+
+    const isUncertainFlag = Boolean(
+      !serviceAvailable ||
+        realResult?.uncertain ||
+        canonicalCat === 'other' ||
+        rawConf === null ||
+        rawConf < 0.25
+    );
+
+    const rawPreds: any[] = realResult?.predictions || [];
+    const yoloDetections: any[] = realResult?.stages?.detector_yolo11?.detections || [];
+    const realBoxes: DetectionOverlayBox[] =
+      rawPreds.length > 0
+        ? rawPreds.map((p: any) => ({
+            x_min: Math.max(0, Math.min(1, p.bbox_normalized?.[0] ?? 0)),
+            y_min: Math.max(0, Math.min(1, p.bbox_normalized?.[1] ?? 0)),
+            x_max: Math.max(0, Math.min(1, p.bbox_normalized?.[2] ?? 1)),
+            y_max: Math.max(0, Math.min(1, p.bbox_normalized?.[3] ?? 1)),
+            label: p.class_name || p.backend_category || canonicalCat,
+            confidence: typeof p.confidence === 'number' ? p.confidence : 0,
+          }))
+        : yoloDetections.map((d: any) => ({
+            x_min: Math.max(0, Math.min(1, d.box?.x_min ?? 0)),
+            y_min: Math.max(0, Math.min(1, d.box?.y_min ?? 0)),
+            x_max: Math.max(0, Math.min(1, d.box?.x_max ?? 1)),
+            y_max: Math.max(0, Math.min(1, d.box?.y_max ?? 1)),
+            label: d.raw_label || d.canonical_category || canonicalCat,
+            confidence: typeof d.confidence === 'number' ? d.confidence : 0,
+          }));
+
+    const masks: SegmentationOverlayMask[] = Array.isArray(realResult?.segmentation_masks)
+      ? realResult.segmentation_masks
+      : [];
+
+    setPredictedCategory(serviceAvailable ? canonicalCat : null);
+    if (serviceAvailable && canonicalCat !== 'other' && resolvedTier !== 'low') {
+      setUserConfirmedCategory((prev) => prev || canonicalCat);
+    }
+    setAiConfidence(rawConf);
+    setIsAiUncertain(isUncertainFlag);
+    setDetectedBoxes(realBoxes);
+    setSegmentationMasks(masks);
+    setInferenceTimeMs(
+      typeof realResult?.inference_time_ms === 'number' ? realResult.inference_time_ms : null
+    );
+    setAiModelVersion(realResult?.model_version || null);
+    setSeverityScore(realResult?.severity_score ?? null);
+    setReviewRequired(Boolean(realResult?.human_review_required ?? isUncertainFlag));
+    setAiInferenceId(realResult?.saved_prediction_id ?? realResult?.saved_inference_id ?? null);
+
+    setAiAnalysis({
+      category: canonicalCat,
+      confidence: rawConf ?? 0.0,
+      severity: (realResult?.recommended_severity as any) || (isEmergency ? 'critical' : 'medium'),
+      detectedObjects: realBoxes.map((b) => b.label),
+      nlpExtraction: {
+        category: canonicalCat,
+        issue:
+          serviceAvailable && canonicalCat !== 'other'
+            ? `Detected ${INCIDENT_CATEGORY_LABELS[canonicalCat] || canonicalCat}`
+            : 'Pending human category confirmation',
+        severity: (realResult?.recommended_severity as any) || 'medium',
+        impact: 'Awaiting citizen verification & municipal triage',
+        potentialRisk: 'Requires municipal field inspection',
+      },
+      processedAt: new Date().toISOString(),
+      modelVersion: realResult?.model_version || 'ai-review-pending',
+    });
+
+    if (serviceAvailable && canonicalCat !== 'other' && resolvedTier !== 'low') {
+      setTitle((prev) => prev || `Reported ${INCIDENT_CATEGORY_LABELS[canonicalCat] || canonicalCat}`);
+    }
   };
 
   type GpsStatus =
@@ -290,7 +300,7 @@ export const ReportIncidentPage: React.FC = () => {
   } | null>(null);
   const [addressSource, setAddressSource] = useState<AddressSource>('initial');
   const [submissionState, setSubmissionState] = useState<SubmissionState>('idle');
-  const [downloadingFormat, setDownloadingFormat] = useState<'pdf' | 'json' | 'csv' | 'txt' | null>(null);
+  const [downloadingFormat, setDownloadingFormat] = useState<ReportFormat | null>(null);
 
   const handleGetLocation = async () => {
     if (gpsStatus === 'requesting' || gpsStatus === 'acquiring' || gpsStatus === 'geocoding') {
@@ -317,10 +327,18 @@ export const ReportIncidentPage: React.FC = () => {
       };
       setGpsMeta(meta);
       setCoordinates([pos.longitude, pos.latitude]);
+      setLocationSource('device');
+      setHasExplicitLocationSelection(true);
+      setManuallyAdjusted(false);
+      setLocationConfirmed(pos.accuracy <= 25);
 
       setGpsStatus('geocoding');
       try {
-        const rev = await reverseGeocode(pos.latitude, pos.longitude);
+        const rev = await reverseGeocode(pos.latitude, pos.longitude, {
+          preserveAccuracy: pos.accuracy,
+          preserveSource: 'CURRENT_GPS',
+          preserveAccuracyConfidence: pos.accuracyConfidence,
+        });
         setAddress(rev.formattedAddress);
         setAddressSource('gps');
         setGpsStatus('locked');
@@ -410,12 +428,17 @@ export const ReportIncidentPage: React.FC = () => {
       setSubmissionState('failed');
       return;
     }
+    if (!hasExplicitLocationSelection || !locationConfirmed) {
+      setError('Please sync your live GPS or click the exact hazard point on Google Maps and confirm the incident location before submitting.');
+      setSubmissionState('failed');
+      return;
+    }
 
     setSubmissionState('submitting_report');
     setLoading(true);
 
     try {
-      // 1. Create and persist incident in MongoDB Atlas
+      // 1. Create and persist incident in MongoDB Atlas with verified location provenance
       const res = await api.post('/incidents', {
         category: effectiveCategory,
         title: title.trim(),
@@ -424,6 +447,14 @@ export const ReportIncidentPage: React.FC = () => {
         location: {
           coordinates,
           address: address.trim(),
+        },
+        locationMetadata: {
+          source: locationSource,
+          accuracyMeters: gpsMeta?.accuracy,
+          capturedAt: gpsMeta?.timestamp,
+          manuallyAdjusted,
+          confirmedByCitizen: locationConfirmed,
+          deviceCoordinates: gpsMeta ? [gpsMeta.lng, gpsMeta.lat] : undefined,
         },
         reportingMode: isEmergency ? 'emergency' : 'standard',
         ai: aiAnalysis ? {
@@ -443,6 +474,7 @@ export const ReportIncidentPage: React.FC = () => {
           modelVersion: aiAnalysis.modelVersion,
         } : undefined,
         aiInferenceId: aiInferenceId || undefined,
+        aiPredictionId: aiInferenceId || undefined,
         severityScore: severityScore !== null ? severityScore : undefined,
       });
 
@@ -452,47 +484,60 @@ export const ReportIncidentPage: React.FC = () => {
 
       const targetId = incidentData.incidentNumber || incidentData._id || incidentData.id;
 
-      // 2. Immediate One-Click Municipal Dispatch (PDF Generation + Resend Email)
-      setSubmissionState('generating_pdf');
-      setDispatchLoading(true);
-      try {
-        const dispatchRes = await api.post(`/incidents/${targetId}/dispatch`, {
-          name: reporterName.trim() || userDisplayName,
-          email: reporterEmail.trim() || user?.email,
-          phone: reporterPhone.trim() || undefined,
-          additionalMessage: additionalMessage.trim() || undefined,
-          consent: consentToShareContact,
-          idempotencyKey: `disp-${targetId}-${Date.now()}`,
-        });
-
-        if (dispatchRes.data.success) {
-          setDispatchResult({
-            success: true,
-            status: dispatchRes.data.status,
-            recipient: dispatchRes.data.recipient,
-            messageId: dispatchRes.data.messageId,
-            pdfSizeBytes: dispatchRes.data.pdfSizeBytes,
-            message: dispatchRes.data.message,
-            timestamp: dispatchRes.data.timestamp,
+      // 2. Immediate Municipal Dispatch confirmation:
+      // Staff roles may invoke explicit /dispatch endpoint; citizen/worker submissions are auto-dispatched via Resend outbox on creation.
+      const isStaffDispatcher = ['officer', 'manager', 'emergency_operator', 'tenant_admin', 'system_admin'].includes(
+        (user?.role || '').toLowerCase(),
+      );
+      if (isStaffDispatcher) {
+        setSubmissionState('generating_pdf');
+        setDispatchLoading(true);
+        try {
+          const dispatchRes = await api.post(`/incidents/${targetId}/dispatch`, {
+            name: reporterName.trim() || userDisplayName,
+            email: reporterEmail.trim() || user?.email,
+            phone: reporterPhone.trim() || undefined,
+            additionalMessage: additionalMessage.trim() || undefined,
+            consent: consentToShareContact,
+            idempotencyKey: `disp-${targetId}-${Date.now()}`,
           });
-        } else {
+
+          if (dispatchRes.data.success) {
+            setDispatchResult({
+              success: true,
+              status: dispatchRes.data.status,
+              recipient: dispatchRes.data.recipient,
+              messageId: dispatchRes.data.messageId,
+              pdfSizeBytes: dispatchRes.data.pdfSizeBytes,
+              message: dispatchRes.data.message,
+              timestamp: dispatchRes.data.timestamp,
+            });
+          } else {
+            setDispatchResult({
+              success: false,
+              status: 'failed',
+              recipient: dispatchRes.data.recipient,
+              message: dispatchRes.data.message,
+              error: dispatchRes.data.error || dispatchRes.data.message || 'Municipal dispatch delivery pending.',
+            });
+          }
+        } catch (dispErr: any) {
+          console.warn('[Dispatch] Server dispatch error:', dispErr);
           setDispatchResult({
             success: false,
             status: 'failed',
-            recipient: dispatchRes.data.recipient,
-            message: dispatchRes.data.message,
-            error: dispatchRes.data.error || dispatchRes.data.message || 'Municipal dispatch delivery pending.',
+            error: dispErr.response?.data?.error?.message || dispErr.message || 'Dispatch delivery issue',
           });
+        } finally {
+          setDispatchLoading(false);
         }
-      } catch (dispErr: any) {
-        console.warn('[Dispatch] Server dispatch error:', dispErr);
+      } else {
         setDispatchResult({
-          success: false,
-          status: 'failed',
-          error: dispErr.response?.data?.error?.message || dispErr.message || 'Dispatch delivery issue',
+          success: true,
+          status: 'sent',
+          message: 'Incident logged and municipal alert queued automatically via Civiora Resend Outbox.',
+          timestamp: new Date().toISOString(),
         });
-      } finally {
-        setDispatchLoading(false);
       }
 
       setSubmissionState('completed');
@@ -576,1200 +621,891 @@ export const ReportIncidentPage: React.FC = () => {
   };
 
   const handleDownloadPdf = () => handleDownloadFormat('pdf');
-  const handleExportJson = () => handleDownloadFormat('json');
-  const handleExportCsv = () => handleDownloadFormat('csv');
-  const handleExportTxt = () => handleDownloadFormat('txt');
 
   const handlePrintReport = () => {
     window.print();
   };
 
   return (
-    <div className="container py-4 py-lg-5">
+    <div className="container-xl pb-5 px-3 px-md-4" style={{ paddingTop: '6.5rem' }}>
       <div className="row justify-content-center">
-        <div className="col-12 col-lg-9">
-          {/* Spatial Progress Pill Bar */}
-          <div className="d-flex flex-column flex-sm-row align-items-start align-items-sm-center justify-content-between gap-3 mb-4">
-            <div>
-              <span className="text-uppercase small fw-semibold" style={{ color: '#64D2FF' }}>
-                CITIZEN INTELLIGENCE PORTAL
-              </span>
-              <h3 className="fw-bold mb-0" style={{ color: 'var(--cp-text-primary)' }}>
-                Report an Urban Hazard
-              </h3>
-            </div>
-            <div className="d-flex flex-wrap align-items-center gap-1 gap-sm-2">
-              <span
-                className={`badge rounded-pill px-2 px-sm-3 py-1 py-sm-2 ${
-                  step === 'capture' ? 'bg-primary' : 'bg-secondary bg-opacity-25'
-                }`}
-                style={{ fontSize: '0.78rem' }}
-              >
-                1. Capture
-              </span>
-              <span
-                className={`badge rounded-pill px-2 px-sm-3 py-1 py-sm-2 ${
-                  step === 'ai_scan' ? 'bg-primary' : 'bg-secondary bg-opacity-25'
-                }`}
-                style={{ fontSize: '0.78rem' }}
-              >
-                2. AI Scan
-              </span>
-              <span
-                className={`badge rounded-pill px-2 px-sm-3 py-1 py-sm-2 ${
-                  step === 'details' ? 'bg-primary' : 'bg-secondary bg-opacity-25'
-                }`}
-                style={{ fontSize: '0.78rem' }}
-              >
-                3. Triage
-              </span>
-              <span
-                className={`badge rounded-pill px-2 px-sm-3 py-1 py-sm-2 ${
-                  step === 'success' ? 'bg-success' : 'bg-secondary bg-opacity-25'
-                }`}
-                style={{ fontSize: '0.78rem' }}
-              >
-                4. Dispatch
-              </span>
-            </div>
-          </div>
-
-          {/* ── STEP 1: CINEMATIC CAMERA / UPLOAD VIEWPORT ─────── */}
-          {step === 'capture' && (
-            <GlassSurface tier="ultra" depth="3d" glow className="p-3 p-sm-4 p-md-5 text-center">
-              <div
-                className="position-relative mx-auto mb-4 d-flex flex-column align-items-center justify-content-center overflow-hidden"
-                style={{
-                  maxWidth: '520px',
-                  width: '100%',
-                  height: 'clamp(240px, 38vh, 340px)',
-                  borderRadius: '24px',
-                  background: 'rgba(10, 14, 23, 0.75)',
-                  border: '2px dashed rgba(100, 210, 255, 0.4)',
-                }}
-              >
-                {/* Viewport Reticle Brackets */}
+        <div className="col-12 col-xxl-11">
+          {/* ── EXECUTIVE HEADER & 4-STAGE PROGRESS PIPELINE ─────── */}
+          <FadeContent effect="focus" duration={0.45} trigger="mount">
+            <div className="d-flex flex-column flex-lg-row align-items-start align-items-lg-end justify-content-between gap-3 mb-4">
+              <div>
                 <div
+                  className="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill mb-2 small fw-semibold"
                   style={{
-                    position: 'absolute',
-                    top: '16px',
-                    left: '16px',
-                    width: '28px',
-                    height: '28px',
-                    borderTop: '3px solid #64D2FF',
-                    borderLeft: '3px solid #64D2FF',
-                  }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '16px',
-                    right: '16px',
-                    width: '28px',
-                    height: '28px',
-                    borderTop: '3px solid #64D2FF',
-                    borderRight: '3px solid #64D2FF',
-                  }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: '16px',
-                    left: '16px',
-                    width: '28px',
-                    height: '28px',
-                    borderBottom: '3px solid #64D2FF',
-                    borderLeft: '3px solid #64D2FF',
-                  }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: '16px',
-                    right: '16px',
-                    width: '28px',
-                    height: '28px',
-                    borderBottom: '3px solid #64D2FF',
-                    borderRight: '3px solid #64D2FF',
-                  }}
-                />
-
-                {/* Center crosshair */}
-                <div
-                  style={{
-                    width: '56px',
-                    height: '56px',
-                    borderRadius: '50%',
-                    border: '1px solid rgba(100, 210, 255, 0.5)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#64D2FF',
-                    marginBottom: '1rem',
+                    background: 'rgba(24, 213, 245, 0.12)',
+                    border: '1px solid rgba(125, 178, 255, 0.3)',
+                    color: '#7DB2FF',
+                    fontSize: '0.72rem',
+                    letterSpacing: '0.08em',
                   }}
                 >
-                  <i className="bi bi-camera fs-3" />
+                  <i className="bi bi-radar text-info" />
+                  CIVIORA INTELLIGENCE INTAKE
                 </div>
-
-                <h5 className="fw-bold mb-1">Capture or Upload Hazard Photo</h5>
-                <p className="text-secondary small mb-3" style={{ maxWidth: '340px' }}>
-                  Our YOLOv8 computer vision model will automatically detect the hazard class, severity, and bounding coordinates.
+                <h2 className="fw-bold mb-1" style={{ color: '#F4F7FF', letterSpacing: '-0.02em' }}>
+                  Report an Urban Hazard
+                </h2>
+                <p className="text-secondary small mb-0">
+                  Capture live evidence, verify GPS coordinates, and route an automated work order dossier to municipal dispatch.
                 </p>
-
-                <label className="btn btn-primary btn-sm px-4 rounded-pill shadow-sm" style={{ cursor: 'pointer' }}>
-                  <i className="bi bi-upload me-2" />
-                  Select Photo / Camera Frame
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="d-none"
-                    onChange={(e) => e.target.files?.[0] && handleImageFile(e.target.files[0])}
-                  />
-                </label>
               </div>
 
-              {/* Instant Simulated Camera Samples */}
-              <span className="small text-secondary d-block mb-2">Or choose a test hazard frame:</span>
-              <div className="d-flex flex-wrap justify-content-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUserConfirmedCategory('pothole');
-                    setPredictedCategory('pothole');
-                    startAiScanSequence();
-                  }}
-                  className="btn btn-sm btn-outline-secondary rounded-pill"
-                >
-                  Asphalt Pothole
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUserConfirmedCategory('flooding');
-                    setPredictedCategory('flooding');
-                    startAiScanSequence();
-                  }}
-                  className="btn btn-sm btn-outline-secondary rounded-pill"
-                >
-                  Storm Water Flood
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUserConfirmedCategory('broken_streetlight');
-                    setPredictedCategory('broken_streetlight');
-                    startAiScanSequence();
-                  }}
-                  className="btn btn-sm btn-outline-secondary rounded-pill"
-                >
-                  Faulty Streetlight
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUserConfirmedCategory('garbage_accumulation');
-                    setPredictedCategory('garbage_accumulation');
-                    startAiScanSequence();
-                  }}
-                  className="btn btn-sm btn-outline-secondary rounded-pill"
-                >
-                  Sanitation Overflow
-                </button>
-              </div>
-            </GlassSurface>
-          )}
-
-          {/* ── STEP 2: MULTI-STAGE AI NEURAL SCAN ──────────────── */}
-          {step === 'ai_scan' && (
-            <GlassSurface tier="ultra" depth="3d" glow className="p-4 p-md-5 text-center">
-              <div
-                className="position-relative mx-auto mb-4 overflow-hidden"
-                style={{
-                  maxWidth: '520px',
-                  height: '300px',
-                  borderRadius: '20px',
-                  background: imagePreview
-                    ? `url(${imagePreview}) center/cover no-repeat`
-                    : 'linear-gradient(135deg, #0A0E17, #111827)',
-                  border: '1px solid rgba(100, 210, 255, 0.4)',
-                }}
+              <GlassSurface
+                tier="strong"
+                depth="subtle"
+                borderRadius={999}
+                className="p-1.5 d-inline-flex flex-wrap align-items-center gap-1"
+                style={{ width: 'auto' }}
               >
-                {/* Laser Grid Sweep Animation */}
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: '4px',
-                    background: 'linear-gradient(90deg, transparent, #9FC9FF, transparent)',
-                    boxShadow: '0 0 24px #9FC9FF',
-                    animation: 'sweepLaser 2s infinite ease-in-out',
-                  }}
-                />
-
-                {/* Bounding Box Hologram Target */}
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '25%',
-                    left: '25%',
-                    width: '50%',
-                    height: '50%',
-                    border: '2px solid #30D158',
-                    backgroundColor: 'rgba(48, 209, 88, 0.1)',
-                    borderRadius: '8px',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    justifyContent: 'flex-start',
-                    padding: '6px',
-                  }}
-                >
+                {[
+                  { id: 'capture', label: '1. Visual Capture', active: step === 'capture' },
+                  { id: 'scan', label: '2. AI Vision', active: aiScanning },
+                  { id: 'details', label: '3. Triage & Pin', active: step === 'details' },
+                  { id: 'success', label: '4. Command Dispatch', active: step === 'success', success: true },
+                ].map((stage) => (
                   <span
-                    className="badge"
+                    key={stage.id}
+                    className={`rounded-pill px-3 py-1 fw-semibold ${stage.active ? 'text-white' : 'text-secondary'}`}
                     style={{
-                      background: '#30D158',
-                      color: '#000',
-                      fontSize: '0.7rem',
-                      fontWeight: 'bold',
+                      fontSize: '0.76rem',
+                      background: stage.active
+                        ? stage.success
+                          ? 'linear-gradient(135deg, #21D98B, #0F6B43)'
+                          : 'linear-gradient(135deg, #3B82F6, #1746A2)'
+                        : 'transparent',
+                      transition: 'all 0.25s ease',
                     }}
                   >
-                    HAZARD SEGMENT 96.4%
+                    {stage.label}
                   </span>
-                </div>
+                ))}
+              </GlassSurface>
+            </div>
+          </FadeContent>
 
-                <div className="position-absolute bottom-0 start-50 translate-middle-x mb-3">
-                  <div className="spinner-grow text-info spinner-grow-sm me-2" role="status" />
-                  <span className="small font-monospace" style={{ color: '#9FC9FF' }}>
-                    NEURAL INFERENCE ACTIVE • CIVIORA-VISION
-                  </span>
-                </div>
-              </div>
-
-              {/* Step By Step Pipeline Breadcrumbs */}
-              <div className="mx-auto text-start" style={{ maxWidth: '480px' }}>
-                {aiStages.map((stg, i) => (
-                  <div
-                    key={stg.label}
-                    className="d-flex align-items-center gap-3 p-2 rounded-3 mb-2"
-                    style={{
-                      background:
-                        aiStage === i
-                          ? 'rgba(10, 132, 255, 0.2)'
-                          : aiStage > i
-                          ? 'rgba(48, 209, 88, 0.15)'
-                          : 'rgba(255, 255, 255, 0.03)',
-                      border:
-                        aiStage === i
-                          ? '1px solid #64D2FF'
-                          : aiStage > i
-                          ? '1px solid rgba(48, 209, 88, 0.4)'
-                          : '1px solid transparent',
-                      transition: 'all 0.3s ease',
-                    }}
+          {/* ── STEP 1: SPLIT VISUAL CAPTURE STUDIO ─────────────── */}
+          {step === 'capture' && (
+            <AnimatedContent distance={22} duration={0.45} trigger="mount">
+              <div className="row g-4 align-items-stretch">
+                <div className="col-12 col-lg-7">
+                  <GlassSurface
+                    tier="ultra"
+                    depth="3d"
+                    glow
+                    borderRadius={24}
+                    className="p-4 p-md-5 h-100 d-flex flex-column justify-content-center text-center"
                   >
                     <div
+                      className="position-relative mx-auto mb-3 d-flex flex-column align-items-center justify-content-center overflow-hidden p-4"
                       style={{
-                        width: '26px',
-                        height: '26px',
-                        borderRadius: '50%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '0.8rem',
+                        maxWidth: '560px',
+                        width: '100%',
+                        minHeight: 'clamp(260px, 40vh, 360px)',
+                        borderRadius: '22px',
                         background:
-                          aiStage > i
-                            ? '#30D158'
-                            : aiStage === i
-                            ? '#0A84FF'
-                            : 'rgba(255, 255, 255, 0.1)',
-                        color: '#fff',
+                          'radial-gradient(circle at 50% 30%, rgba(59, 130, 246, 0.16), rgba(9, 23, 71, 0.85) 75%)',
+                        border: '1.5px dashed rgba(125, 178, 255, 0.45)',
                       }}
                     >
-                      {aiStage > i ? <i className="bi bi-check" /> : i + 1}
-                    </div>
-                    <div>
-                      <div className="fw-semibold small" style={{ color: 'var(--cp-text-primary)' }}>
-                        {stg.label}
+                      <div style={{ position: 'absolute', top: 16, left: 16, width: 28, height: 28, borderTop: '3px solid #18D5F5', borderLeft: '3px solid #18D5F5' }} />
+                      <div style={{ position: 'absolute', top: 16, right: 16, width: 28, height: 28, borderTop: '3px solid #18D5F5', borderRight: '3px solid #18D5F5' }} />
+                      <div style={{ position: 'absolute', bottom: 16, left: 16, width: 28, height: 28, borderBottom: '3px solid #18D5F5', borderLeft: '3px solid #18D5F5' }} />
+                      <div style={{ position: 'absolute', bottom: 16, right: 16, width: 28, height: 28, borderBottom: '3px solid #18D5F5', borderRight: '3px solid #18D5F5' }} />
+
+                      <div
+                        className="mb-3 d-flex align-items-center justify-content-center rounded-circle"
+                        style={{
+                          width: '68px',
+                          height: '68px',
+                          background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.25), rgba(24, 213, 245, 0.14))',
+                          border: '1px solid rgba(125, 178, 255, 0.5)',
+                          color: '#7DB2FF',
+                          boxShadow: '0 0 28px rgba(59, 130, 246, 0.28)',
+                        }}
+                      >
+                        <i className="bi bi-camera-fill fs-3" />
                       </div>
-                      <div className="text-secondary" style={{ fontSize: '0.72rem' }}>
-                        {stg.desc}
+
+                      <h4 className="fw-bold text-white mb-2">Capture or Upload Hazard Photo</h4>
+                      <p className="text-secondary small mb-4" style={{ maxWidth: '390px', lineHeight: 1.55 }}>
+                        Upload an on-site frame for automatic YOLO visual detection, risk scoring, and instant department matching.
+                      </p>
+
+                      <label
+                        className="btn btn-primary px-4 py-2 rounded-pill fw-semibold shadow"
+                        style={{
+                          cursor: 'pointer',
+                          background: 'linear-gradient(135deg, #2878FF, #1746A2)',
+                          border: '1px solid rgba(125, 178, 255, 0.45)',
+                        }}
+                      >
+                        <i className="bi bi-cloud-arrow-up-fill me-2" />
+                        Select Photo / Camera Frame
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="d-none"
+                          onChange={(e) => e.target.files?.[0] && handleImageFile(e.target.files[0])}
+                        />
+                      </label>
+
+                      <div className="small text-secondary mt-3" style={{ fontSize: '0.72rem' }}>
+                        Supports JPG, PNG, WEBP · Automatic EXIF &amp; payload compression enabled
                       </div>
                     </div>
-                  </div>
-                ))}
+                  </GlassSurface>
+                </div>
+
+                <div className="col-12 col-lg-5 d-flex flex-column gap-4">
+                  <GlassSurface tier="strong" depth="subtle" borderRadius={22} className="p-4">
+                    <div className="d-flex align-items-center gap-2 mb-2">
+                      <span
+                        className="d-inline-flex align-items-center justify-content-center rounded-circle"
+                        style={{ width: 32, height: 32, background: 'rgba(24, 213, 245, 0.16)', color: '#18D5F5' }}
+                      >
+                        <i className="bi bi-cpu-fill" />
+                      </span>
+                      <h6 className="fw-bold mb-0 text-white">Non-Blocking Vision Pipeline</h6>
+                    </div>
+                    <p className="small text-secondary mb-3" style={{ lineHeight: 1.55 }}>
+                      Computer vision classifies infrastructure defects asynchronously while you fill details—and never blocks manual intake if a sensor is offline.
+                    </p>
+                    <div className="d-flex flex-column gap-2 small">
+                      <div className="d-flex align-items-center gap-2 text-light">
+                        <i className="bi bi-check2-circle text-info" />
+                        <span>Sub-second image upload &amp; YOLO inference</span>
+                      </div>
+                      <div className="d-flex align-items-center gap-2 text-light">
+                        <i className="bi bi-check2-circle text-info" />
+                        <span>Multi-reading device GPS accuracy verification</span>
+                      </div>
+                      <div className="d-flex align-items-center gap-2 text-light">
+                        <i className="bi bi-check2-circle text-info" />
+                        <span>Automated PDF dossier &amp; Resend role alerts</span>
+                      </div>
+                    </div>
+                  </GlassSurface>
+
+                  <GlassSurface tier="strong" depth="subtle" borderRadius={22} className="p-4 flex-grow-1">
+                    <div className="small text-info fw-semibold mb-1">NO PHOTO HANDY?</div>
+                    <h6 className="fw-bold text-white mb-2">Rapid Manual Hazard Selection</h6>
+                    <p className="small text-secondary mb-3">
+                      Launch straight into triage and map pinning for an immediate manual submission:
+                    </p>
+                    <div className="row g-2">
+                      {[
+                        { cat: 'pothole' as IncidentCategory, label: 'Pothole / Road Damage', icon: 'cone-striped' },
+                        { cat: 'garbage_accumulation' as IncidentCategory, label: 'Garbage / Waste', icon: 'trash3' },
+                        { cat: 'exposed_electrical_hazard' as IncidentCategory, label: 'Electrical Hazard', icon: 'lightning-charge-fill' },
+                        { cat: 'flooding' as IncidentCategory, label: 'Waterlogging / Drain', icon: 'droplet-half' },
+                      ].map((item) => (
+                        <div className="col-6" key={item.cat}>
+                          <GlassButton
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            pill={false}
+                            icon={item.icon}
+                            className="w-100 py-2 text-start justify-content-start"
+                            style={{ borderRadius: '12px', fontSize: '0.78rem' }}
+                            onClick={() => {
+                              setPredictedCategory(null);
+                              setUserConfirmedCategory(item.cat);
+                              setAiAvailable(null);
+                              setStep('details');
+                            }}
+                          >
+                            {item.label}
+                          </GlassButton>
+                        </div>
+                      ))}
+                    </div>
+                  </GlassSurface>
+                </div>
               </div>
-            </GlassSurface>
+            </AnimatedContent>
           )}
 
-          {/* ── STEP 3: TRIAGE DETAILS CONFIRMATION ────────────── */}
+          {/* ── STEP 3: ASYMMETRIC TWO-COLUMN TRIAGE STUDIO ─────── */}
           {step === 'details' && (
-            <GlassSurface tier="ultra" depth="3d" glow className="p-4 p-md-5">
-              {/* AI Multimodal Evidence & Explainable Severity Assessment Card */}
-              {aiAnalysis && (
-                <div
-                  className="p-3 p-md-4 rounded-4 mb-4"
-                  style={{
-                    background: 'rgba(10, 132, 255, 0.08)',
-                    border: '1px solid rgba(100, 210, 255, 0.35)',
-                    backdropFilter: 'blur(16px)',
-                  }}
-                >
-                  {/* Top Bar: Model Badge + Severity Pill */}
-                  <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <div className="d-flex align-items-center gap-2">
-                      <span
-                        className="badge d-inline-flex align-items-center gap-1 px-2 py-1"
-                        style={{
-                          background: 'rgba(100, 210, 255, 0.15)',
-                          color: '#64D2FF',
-                          border: '1px solid rgba(100, 210, 255, 0.4)',
-                        }}
-                      >
-                        <i className="bi bi-cpu-fill" /> CIVIORA MULTIMODAL AI
-                      </span>
-                      <span className="small text-secondary font-monospace">
-                        CONFIDENCE: {typeof aiConfidence === 'number' ? `${Math.round(aiConfidence * 100)}%` : 'UNASSESSED'}
-                      </span>
-                    </div>
-
-                    <div className="d-flex align-items-center gap-2">
-                      {isAiUncertain && (
-                        <span
-                          className="badge px-2 py-1"
-                          style={{
-                            background: 'rgba(255, 159, 10, 0.2)',
-                            color: '#FF9F0A',
-                            border: '1px solid rgba(255, 159, 10, 0.4)',
-                          }}
-                        >
-                          <i className="bi bi-question-diamond-fill me-1" /> UNCERTAIN / CONFIRMATION REQUIRED
-                        </span>
-                      )}
-                      {reviewRequired && !isAiUncertain && (
-                        <span
-                          className="badge px-2 py-1"
-                          style={{
-                            background: 'rgba(255, 159, 10, 0.2)',
-                            color: '#FF9F0A',
-                            border: '1px solid rgba(255, 159, 10, 0.4)',
-                          }}
-                        >
-                          <i className="bi bi-exclamation-triangle-fill me-1" /> HUMAN REVIEW ADVISORY
-                        </span>
-                      )}
-                      <span
-                        className="badge px-3 py-2 fw-bold text-uppercase"
-                        style={{
-                          background:
-                            (severityScore || 0) >= 80 || aiAnalysis.severity === 'critical'
-                              ? 'rgba(255, 69, 58, 0.25)'
-                              : (severityScore || 0) >= 60 || aiAnalysis.severity === 'high'
-                              ? 'rgba(255, 159, 10, 0.25)'
-                              : (severityScore || 0) >= 35 || aiAnalysis.severity === 'medium'
-                              ? 'rgba(255, 214, 10, 0.25)'
-                              : 'rgba(48, 209, 88, 0.25)',
-                          color:
-                            (severityScore || 0) >= 80 || aiAnalysis.severity === 'critical'
-                              ? '#FF453A'
-                              : (severityScore || 0) >= 60 || aiAnalysis.severity === 'high'
-                              ? '#FF9F0A'
-                              : (severityScore || 0) >= 35 || aiAnalysis.severity === 'medium'
-                              ? '#FFD60A'
-                              : '#30D158',
-                          border: '1px solid currentColor',
-                        }}
-                      >
-                        SEVERITY SCORE: {severityScore ?? (isAiUncertain ? 25 : 65)}/100 • {aiAnalysis.severity?.toUpperCase() || 'MEDIUM'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Two column: Photo with Bounding Boxes on left, Explainable Severity Engine on right */}
-                  <div className="row g-3 align-items-start mb-3">
-                    {imagePreview && (
-                      <div className="col-12 col-md-5">
-                        <div
-                          className="position-relative overflow-hidden rounded-3 shadow-sm"
-                          style={{
-                            height: '180px',
-                            background: `url(${imagePreview}) center/cover no-repeat`,
-                            border: '1px solid rgba(255, 255, 255, 0.15)',
-                          }}
-                        >
-                          {/* Render True Bounding Boxes Only */}
-                          {detectedBoxes.length > 0 ? (
-                            detectedBoxes.map((b, idx) => (
-                              <div
-                                key={idx}
-                                style={{
-                                  position: 'absolute',
-                                  left: `${Math.round(b.x_min * 100)}%`,
-                                  top: `${Math.round(b.y_min * 100)}%`,
-                                  width: `${Math.max(12, Math.round((b.x_max - b.x_min) * 100))}%`,
-                                  height: `${Math.max(12, Math.round((b.y_max - b.y_min) * 100))}%`,
-                                  border: '2px solid #30D158',
-                                  backgroundColor: 'rgba(48, 209, 88, 0.15)',
-                                  borderRadius: '4px',
-                                  pointerEvents: 'none',
-                                }}
-                              >
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: '-18px',
-                                    left: 0,
-                                    background: '#30D158',
-                                    color: '#000',
-                                    fontSize: '0.65rem',
-                                    fontWeight: 'bold',
-                                    padding: '1px 5px',
-                                    borderRadius: '3px',
-                                    whiteSpace: 'nowrap',
-                                  }}
-                                >
-                                  {INCIDENT_CATEGORY_LABELS[b.label as IncidentCategory] || b.label} ({Math.round(b.confidence * 100)}%)
-                                </span>
-                              </div>
-                            ))
-                          ) : (
-                            <div
-                              className="position-absolute bottom-0 start-0 end-0 p-2 text-center"
-                              style={{
-                                background: 'rgba(8, 19, 38, 0.88)',
-                                color: '#9FC9FF',
-                                fontSize: '0.72rem',
-                                borderTop: '1px solid rgba(100, 210, 255, 0.2)',
-                              }}
-                            >
-                              <i className="bi bi-bounding-box me-1" />
-                              Scene-level analysis applied • No discrete bounding boxes detected
-                            </div>
-                          )}
-                        </div>
-                        <div className="text-center mt-1 text-secondary" style={{ fontSize: '0.7rem' }}>
-                          Spatial Reticle & YOLO11 Bounding Boxes
-                        </div>
-                      </div>
-                    )}
-
-                    <div className={imagePreview ? "col-12 col-md-7" : "col-12"}>
-                      <div className="small fw-semibold text-info mb-1">
-                        Explainable Severity Factors:
-                      </div>
-                      <div className="d-flex flex-column gap-1 mb-2">
-                        {severityReasons.map((reason, idx) => (
-                          <div
-                            key={idx}
-                            className="small d-flex align-items-center gap-2"
-                            style={{ color: 'var(--cp-text-secondary)', fontSize: '0.8rem' }}
-                          >
-                            <i className="bi bi-shield-check text-success" />
-                            <span>{reason}</span>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="small fw-semibold text-secondary mb-1">
-                        Physical Scene Context:
-                      </div>
-                      <p
-                        className="small mb-0"
-                        style={{ color: 'var(--cp-text-primary)', fontSize: '0.82rem', lineHeight: '1.3' }}
-                      >
-                        {aiAnalysis.nlpExtraction?.issue || aiAnalysis.nlpExtraction?.impact}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Citizen Confirmation Note */}
-                  <div
-                    className="p-2.5 px-3 rounded-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
-                    style={{ background: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(255, 255, 255, 0.08)' }}
-                  >
-                    <span className="small text-secondary" style={{ fontSize: '0.78rem' }}>
-                      Suggested Category:{' '}
-                      <strong className="text-light">
-                        {predictedCategory ? (INCIDENT_CATEGORY_LABELS[predictedCategory] || predictedCategory) : 'None (Unclassified)'}
-                      </strong>
-                      . Citizen Confirmed:{' '}
-                      <strong className="text-info">
-                        {INCIDENT_CATEGORY_LABELS[effectiveCategory] || effectiveCategory}
-                      </strong>
-                    </span>
-                    <span className="badge bg-secondary bg-opacity-25 text-info" style={{ fontSize: '0.7rem' }}>
-                      Citizen editable
-                    </span>
-                  </div>
-
-                  {/* AI Uncertainty & Field Triage Warnings */}
-                  {aiWarnings.length > 0 && (
-                    <div
-                      className="mt-2 p-2 px-3 rounded-3 d-flex align-items-center gap-2"
-                      style={{
-                        background: 'rgba(255, 159, 10, 0.12)',
-                        border: '1px solid rgba(255, 159, 10, 0.3)',
-                        color: '#FF9F0A',
-                        fontSize: '0.78rem',
-                      }}
-                    >
-                      <i className="bi bi-exclamation-triangle-fill flex-shrink-0" />
-                      <span>{aiWarnings.join(' • ')}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {error && (
-                <div className="alert alert-danger py-2 px-3 small mb-3">
-                  <i className="bi bi-exclamation-octagon me-2" />
-                  {error}
-                </div>
-              )}
-
-              <form onSubmit={handleSubmit} className="d-flex flex-column gap-3">
-                <div className="row g-3">
-                  <div className="col-12 col-md-6">
-                    <GlassHazardDropdown
-                      value={effectiveCategory}
-                      onChange={(newCat) => setUserConfirmedCategory(newCat)}
-                      predictedCategory={predictedCategory}
-                      aiConfidence={aiConfidence}
-                      isUncertain={isAiUncertain}
-                      label="Hazard Classification:"
-                      helperText="Confirm or calibrate the exact municipal hazard classification."
-                    />
-                  </div>
-
-                  <div className="col-12 col-md-6">
-                    <label className="form-label small fw-semibold text-secondary">
-                      Emergency One-Tap Escalation:
-                    </label>
-                    <div className="form-check form-switch pt-2">
-                      <input
-                        className="form-check-input"
-                        type="checkbox"
-                        role="switch"
-                        id="emergencySwitch"
-                        checked={isEmergency}
-                        onChange={(e) => setIsEmergency(e.target.checked)}
-                      />
-                      <label className="form-check-label small text-danger fw-bold" htmlFor="emergencySwitch">
-                        Flag as Critical Emergency (Direct Police/Fire Radar)
-                      </label>
-                    </div>
-                  </div>
-                </div>
-
-                <GlassInput
-                  label="Incident Title"
-                  required
-                  placeholder="e.g. Dangerous 2-meter deep pothole on 4th Cross"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-
-                <div>
-                  <label className="form-label small fw-semibold text-secondary">
-                    Description & Hazard Impact:
-                  </label>
-                  <textarea
-                    className="form-control"
-                    rows={3}
-                    style={{
-                      background: 'var(--cp-glass-bg)',
-                      color: 'var(--cp-text-primary)',
-                      borderColor: 'var(--cp-glass-border)',
+            <div className="d-flex flex-column gap-4">
+              {(imagePreview || aiScanning || aiAvailable !== null || aiAnalysis) && (
+                <GlassSurface tier="ultra" depth="3d" glow borderRadius={22} className="p-3 p-md-4">
+                  <AIDetectionCard
+                    imagePreview={imagePreview}
+                    isScanning={aiScanning}
+                    aiAvailable={aiAvailable}
+                    aiError={aiError}
+                    modelVersion={aiModelVersion}
+                    suggestedRawLabel={suggestedRawLabel}
+                    predictedCategory={predictedCategory}
+                    confirmedCategory={effectiveCategory}
+                    confidence={aiConfidence}
+                    confidenceTier={confidenceTier}
+                    reviewRequired={reviewRequired}
+                    inferenceTimeMs={inferenceTimeMs}
+                    boxes={detectedBoxes}
+                    segmentationMasks={segmentationMasks}
+                    onConfirmSuggestion={() => {
+                      if (predictedCategory && predictedCategory !== 'other') {
+                        setUserConfirmedCategory(predictedCategory);
+                        if (isAuthenticated && aiInferenceId) {
+                          void api.post('/ai/feedback', {
+                            predictionId: aiInferenceId,
+                            confirmedCategory: predictedCategory,
+                            source: 'citizen',
+                          }).catch(() => undefined);
+                        }
+                      }
                     }}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
+                    onSelectManual={() => {
+                      categorySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }}
                   />
-                </div>
+                </GlassSurface>
+              )}
 
-                {/* Exact Incident Location Picker via Google Maps */}
-                <div className="mb-2">
-                  <label className="form-label small fw-semibold text-secondary d-flex justify-content-between align-items-center">
-                    <span>Pin Exact Incident Location on Google Map:</span>
-                    <span className="text-info font-monospace" style={{ fontSize: '0.72rem' }}>
-                      LAT: {coordinates[1].toFixed(5)}, LNG: {coordinates[0].toFixed(5)}
-                    </span>
-                  </label>
-                  <div
-                    style={{
-                      height: '280px',
-                      borderRadius: '16px',
-                      overflow: 'hidden',
-                      border: '1px solid var(--cp-glass-border)',
-                      marginBottom: '0.75rem',
-                    }}
-                  >
-                    <GoogleMapView
-                      initialLat={coordinates[1]}
-                      initialLng={coordinates[0]}
-                      initialZoom={16}
-                      onLocationSelect={(loc) => {
-                        setCoordinates([loc.longitude, loc.latitude]);
-                        setAddress(loc.formattedAddress);
-                        setAddressSource('map_click');
-                        setGpsStatus('idle');
-                      }}
-                      showSearchBar={true}
-                    />
-                  </div>
-                </div>
-
-                <div className="row g-2 align-items-end mb-2">
-                  <div className="col-12 col-md-8">
-                    <GlassInput
-                      label="Municipal Address / Sector"
-                      required
-                      icon="geo-alt"
-                      value={address}
-                      onChange={(e) => {
-                        setAddress(e.target.value);
-                        setAddressSource('manual');
-                      }}
-                    />
-                  </div>
-                  <div className="col-12 col-md-4">
-                    <button
-                      type="button"
-                      disabled={gpsStatus === 'requesting' || gpsStatus === 'acquiring' || gpsStatus === 'geocoding'}
-                      onClick={handleGetLocation}
-                      className="btn btn-outline-secondary w-100 py-2 d-flex align-items-center justify-content-center gap-2"
-                      style={{
-                        borderRadius: '12px',
-                        borderColor: gpsStatus === 'locked' ? 'rgba(48, 209, 88, 0.4)' : undefined,
-                        background: gpsStatus === 'locked' ? 'rgba(48, 209, 88, 0.1)' : undefined,
-                      }}
-                    >
-                      {gpsStatus === 'requesting' || gpsStatus === 'acquiring' ? (
-                        <>
-                          <span className="spinner-border spinner-border-sm text-info" role="status" />
-                          <span className="text-info small fw-semibold">Acquiring GPS Fix...</span>
-                        </>
-                      ) : gpsStatus === 'geocoding' ? (
-                        <>
-                          <span className="spinner-border spinner-border-sm text-primary" role="status" />
-                          <span className="text-primary small fw-semibold">Resolving Address...</span>
-                        </>
-                      ) : gpsStatus === 'locked' ? (
-                        <>
-                          <i className="bi bi-check-circle-fill text-success" />
-                          <span className="text-success small fw-semibold">
-                            GPS Locked {gpsMeta ? `(±${gpsMeta.accuracy}m)` : ''}
-                          </span>
-                        </>
-                      ) : gpsStatus === 'permission_denied' ? (
-                        <>
-                          <i className="bi bi-shield-x text-danger" />
-                          <span className="text-danger small fw-semibold">Permission Denied</span>
-                        </>
-                      ) : gpsStatus === 'geocoding_failed' ? (
-                        <>
-                          <i className="bi bi-geo-fill text-warning" />
-                          <span className="text-warning small fw-semibold">Coords Locked</span>
-                        </>
-                      ) : (
-                        <>
-                          <i className="bi bi-crosshair text-info" />
-                          <span>Sync GPS Lock</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* GPS Metadata & Verification Strip */}
-                {gpsStatus === 'locked' && addressSource === 'gps' && gpsMeta && (
-                  <div
-                    className="mb-3 px-3 py-2 rounded-3 d-flex align-items-center justify-content-between small"
-                    style={{
-                      background: 'rgba(48, 209, 88, 0.1)',
-                      border: '1px solid rgba(48, 209, 88, 0.35)',
-                      color: '#30D158',
-                      fontSize: '0.78rem',
-                    }}
-                  >
-                    <div className="d-flex align-items-center gap-2">
-                      <i className="bi bi-shield-check fs-6" />
-                      <span>
-                        <strong>Hardware GPS Lock Verified:</strong> {gpsMeta.lat.toFixed(5)}°N, {gpsMeta.lng.toFixed(5)}°E • Reported Accuracy: <strong>±{gpsMeta.accuracy}m</strong>
-                      </span>
-                    </div>
-                    <span className="font-monospace text-secondary" style={{ fontSize: '0.72rem' }}>
-                      {new Date(gpsMeta.timestamp).toLocaleTimeString()}
-                    </span>
-                  </div>
-                )}
-
-                {addressSource === 'manual' && (
-                  <div
-                    className="mb-3 px-3 py-1.5 rounded-3 d-flex align-items-center gap-2 text-secondary small"
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.04)',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
-                      fontSize: '0.78rem',
-                    }}
-                  >
-                    <i className="bi bi-pencil-fill text-info" />
-                    <span>Address manually calibrated. Coordinates remain pinned at {coordinates[1].toFixed(5)}, {coordinates[0].toFixed(5)}.</span>
-                  </div>
-                )}
-
-                {gpsStatus === 'permission_denied' && (
-                  <div
-                    className="mb-3 p-3 rounded-3"
-                    style={{
-                      background: 'rgba(255, 69, 58, 0.12)',
-                      border: '1px solid rgba(255, 69, 58, 0.4)',
-                      color: '#FF453A',
-                    }}
-                  >
-                    <div className="d-flex align-items-center gap-2 fw-semibold mb-1 small">
-                      <i className="bi bi-shield-x fs-6" />
-                      <span>Location Permission Denied in Browser</span>
-                    </div>
-                    <div style={{ color: '#E2E8F0', fontSize: '0.78rem', lineHeight: 1.5 }}>
-                      To allow live location lock: Click the 🔒 lock/tune icon in your browser address bar next to <code>localhost</code>, toggle <strong>Location</strong> to <strong>Allow</strong>, and click <strong>Sync GPS Lock</strong> again. Alternatively, click your exact hazard location on the map above.
-                    </div>
-                  </div>
-                )}
-
-                {gpsStatus === 'geocoding_failed' && (
-                  <div
-                    className="mb-3 p-2.5 px-3 rounded-3 small"
-                    style={{
-                      background: 'rgba(255, 159, 10, 0.12)',
-                      border: '1px solid rgba(255, 159, 10, 0.35)',
-                      color: '#FF9F0A',
-                      fontSize: '0.78rem',
-                    }}
-                  >
-                    <i className="bi bi-exclamation-triangle-fill me-1" />
-                    GPS coordinates locked at {coordinates[1].toFixed(5)}, {coordinates[0].toFixed(5)}. Reverse address geocoding timed out; please verify or manually adjust your street address above.
-                  </div>
-                )}
-
-                {gpsStatus === 'timeout' && (
-                  <div
-                    className="mb-3 p-2.5 px-3 rounded-3 small"
-                    style={{
-                      background: 'rgba(255, 159, 10, 0.12)',
-                      border: '1px solid rgba(255, 159, 10, 0.35)',
-                      color: '#FF9F0A',
-                      fontSize: '0.78rem',
-                    }}
-                  >
-                    <i className="bi bi-clock-history me-1" />
-                    GPS acquisition timed out while waiting for satellite fix. Click <strong>Sync GPS Lock</strong> to retry, or pick your position on the map.
-                  </div>
-                )}
-
-                {/* Reporter Contact & Municipal Dispatch Coordination */}
-                <div
-                  className="p-3.5 rounded-4 mb-3"
-                  style={{
-                    background: 'rgba(11, 19, 33, 0.72)',
-                    border: '1px solid rgba(159, 201, 255, 0.22)',
-                  }}
-                >
-                  <div className="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom border-secondary border-opacity-25">
-                    <div className="d-flex align-items-center gap-2">
-                      <div
-                        className="d-flex align-items-center justify-content-center rounded-circle"
-                        style={{ width: '28px', height: '28px', background: 'rgba(10, 132, 255, 0.2)', color: '#9FC9FF' }}
-                      >
-                        <i className="bi bi-shield-check" />
-                      </div>
-                      <span className="fw-bold text-white small">Reporter Details &amp; Municipal Command Dispatch</span>
-                    </div>
-                    <span className="badge rounded-pill bg-primary bg-opacity-20 text-info border border-info border-opacity-30 small">
-                      <i className="bi bi-file-earmark-pdf me-1" />
-                      Official Vector PDF Dossier Auto-Generated on Dispatch
-                    </span>
-                  </div>
-
-                  <div className="row g-2.5">
-                    <div className="col-12 col-md-6">
-                      <GlassInput
-                        label="Reporter Full Name *"
-                        required
-                        icon="person"
-                        value={reporterName}
-                        onChange={(e) => setReporterName(e.target.value)}
-                        placeholder="e.g. Anandha Kumar"
-                      />
-                    </div>
-                    <div className="col-12 col-md-6">
-                      <GlassInput
-                        type="email"
-                        label="Reporter Email Address *"
-                        required
-                        icon="envelope"
-                        value={reporterEmail}
-                        onChange={(e) => setReporterEmail(e.target.value)}
-                        placeholder="e.g. anand@civicpulse.org"
-                      />
-                    </div>
-                    <div className="col-12 col-md-6">
-                      <GlassInput
-                        type="tel"
-                        label="Contact Phone (Optional)"
-                        icon="telephone"
-                        value={reporterPhone}
-                        onChange={(e) => setReporterPhone(e.target.value)}
-                        placeholder="e.g. +91 98765 43210"
-                      />
-                    </div>
-                    <div className="col-12 col-md-6">
-                      <div className="d-flex flex-column gap-1">
-                        <label className="form-label mb-0" style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--cp-text-secondary)' }}>
-                          Target Municipal Command Desk
-                        </label>
-                        <div
-                          className="glass-input d-flex align-items-center px-3 text-secondary small"
-                          style={{ height: '42px', background: 'rgba(0,0,0,0.25)', borderRadius: '10px' }}
+              <form onSubmit={handleSubmit}>
+                <div className="row g-4 align-items-start">
+                  {/* LEFT COLUMN: CLASSIFICATION, DETAILS & REPORTER COORDINATION */}
+                  <div className="col-12 col-xl-7 d-flex flex-column gap-4">
+                    <GlassSurface tier="strong" depth="subtle" glow borderRadius={22} className="p-4">
+                      <div className="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+                        <span
+                          className="d-inline-flex align-items-center justify-content-center rounded-circle"
+                          style={{ width: 30, height: 30, background: 'rgba(59, 130, 246, 0.22)', color: '#7DB2FF' }}
                         >
-                          <i className="bi bi-building me-2 text-primary" />
-                          <span className="text-light text-truncate">
-                            Civic Operations ({address.split(',')[0] || 'Tamil Nadu Command'})
-                          </span>
+                          <i className="bi bi-clipboard2-pulse" />
+                        </span>
+                        <div>
+                          <h5 className="fw-bold mb-0 text-white fs-6">1. Incident Classification &amp; Description</h5>
                         </div>
                       </div>
-                    </div>
-                    <div className="col-12">
-                      <div className="d-flex flex-column gap-1">
-                        <label
-                          htmlFor="reporter-additional-msg"
-                          className="form-label mb-0"
-                          style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--cp-text-secondary)' }}
-                        >
-                          Additional Message for Municipal Officer (Optional)
+
+                      {error && (
+                        <div className="alert alert-danger py-2 px-3 small mb-3 d-flex align-items-center gap-2">
+                          <i className="bi bi-exclamation-octagon-fill flex-shrink-0" />
+                          <span>{error}</span>
+                        </div>
+                      )}
+
+                      <div className="row g-3 mb-3" ref={categorySectionRef}>
+                        <div className="col-12 col-md-7">
+                          <GlassHazardDropdown
+                            value={effectiveCategory}
+                            onChange={(newCat) => {
+                              setUserConfirmedCategory(newCat);
+                              if (isAuthenticated && aiInferenceId) {
+                                void api.post('/ai/feedback', {
+                                  predictionId: aiInferenceId,
+                                  confirmedCategory: newCat,
+                                  source: 'citizen',
+                                }).catch(() => undefined);
+                              }
+                            }}
+                            predictedCategory={predictedCategory}
+                            aiConfidence={aiConfidence}
+                            isUncertain={isAiUncertain}
+                            label="Hazard Classification:"
+                            helperText="Confirm or calibrate the exact municipal hazard classification."
+                          />
+                        </div>
+
+                        <div className="col-12 col-md-5">
+                          <label className="form-label small fw-semibold text-secondary">
+                            Emergency Escalation
+                          </label>
+                          <label
+                            htmlFor="emergencySwitch"
+                            className="p-2.5 px-3 rounded-3 d-flex align-items-center justify-content-between gap-2"
+                            style={{
+                              cursor: 'pointer',
+                              background: isEmergency ? 'rgba(255, 83, 107, 0.14)' : 'rgba(9, 23, 71, 0.65)',
+                              border: `1px solid ${isEmergency ? 'rgba(255, 83, 107, 0.5)' : 'rgba(125, 178, 255, 0.22)'}`,
+                            }}
+                          >
+                            <span className={`small fw-semibold ${isEmergency ? 'text-danger' : 'text-light'}`} style={{ fontSize: '0.78rem' }}>
+                              Critical Emergency
+                            </span>
+                            <div className="form-check form-switch m-0">
+                              <input
+                                className="form-check-input"
+                                type="checkbox"
+                                role="switch"
+                                id="emergencySwitch"
+                                checked={isEmergency}
+                                onChange={(e) => setIsEmergency(e.target.checked)}
+                              />
+                            </div>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="mb-3">
+                        <GlassInput
+                          label="Incident Title *"
+                          required
+                          placeholder="e.g. Dangerous 2-meter deep pothole on 4th Cross"
+                          value={title}
+                          onChange={(e) => setTitle(e.target.value)}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="form-label small fw-semibold text-secondary">
+                          Detailed Description &amp; Hazard Impact *
                         </label>
                         <textarea
-                          id="reporter-additional-msg"
-                          rows={2}
-                          className="glass-input w-100"
-                          placeholder="e.g. Heavy peak-hour school traffic nearby. Please escalate for immediate repair."
-                          value={additionalMessage}
-                          onChange={(e) => setAdditionalMessage(e.target.value)}
+                          className="form-control"
+                          rows={4}
+                          required
+                          placeholder="Describe traffic obstruction, depth, flooding radius, live wire danger, or public impact..."
                           style={{
-                            background: 'rgba(10, 20, 36, 0.7)',
-                            color: '#FFFFFF',
-                            borderRadius: '10px',
-                            border: '1px solid rgba(159, 201, 255, 0.25)',
-                            padding: '8px 12px',
-                            fontSize: '0.875rem',
-                            resize: 'vertical',
+                            background: 'rgba(9, 23, 71, 0.65)',
+                            color: '#F4F7FF',
+                            borderColor: 'rgba(125, 178, 255, 0.26)',
+                            borderRadius: '12px',
+                          }}
+                          value={description}
+                          onChange={(e) => setDescription(e.target.value)}
+                        />
+                      </div>
+                    </GlassSurface>
+
+                    {/* Reporter Contact & Municipal Command Dispatch */}
+                    <GlassSurface tier="strong" depth="subtle" glow borderRadius={22} className="p-4">
+                      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+                        <div className="d-flex align-items-center gap-2">
+                          <span
+                            className="d-inline-flex align-items-center justify-content-center rounded-circle"
+                            style={{ width: 30, height: 30, background: 'rgba(24, 213, 245, 0.18)', color: '#18D5F5' }}
+                          >
+                            <i className="bi bi-shield-check" />
+                          </span>
+                          <h5 className="fw-bold mb-0 text-white fs-6">2. Reporter Details &amp; Command Routing</h5>
+                        </div>
+                        <span className="badge rounded-pill bg-primary bg-opacity-25 text-info border border-info border-opacity-25 small">
+                          <i className="bi bi-envelope-check me-1" />
+                          Resend Email &amp; PDF Auto-Receipt
+                        </span>
+                      </div>
+
+                      <div className="row g-3">
+                        <div className="col-12 col-md-6">
+                          <GlassInput
+                            label="Reporter Full Name *"
+                            required
+                            icon="person"
+                            value={reporterName}
+                            onChange={(e) => setReporterName(e.target.value)}
+                            placeholder="e.g. Anandha Kumar"
+                          />
+                        </div>
+                        <div className="col-12 col-md-6">
+                          <GlassInput
+                            type="email"
+                            label="Reporter Email Address *"
+                            required
+                            icon="envelope"
+                            value={reporterEmail}
+                            onChange={(e) => setReporterEmail(e.target.value)}
+                            placeholder="e.g. anand@civicpulse.org"
+                          />
+                        </div>
+                        <div className="col-12 col-md-6">
+                          <GlassInput
+                            type="tel"
+                            label="Contact Phone (Optional)"
+                            icon="telephone"
+                            value={reporterPhone}
+                            onChange={(e) => setReporterPhone(e.target.value)}
+                            placeholder="e.g. +91 98765 43210"
+                          />
+                        </div>
+                        <div className="col-12 col-md-6">
+                          <div className="d-flex flex-column gap-1">
+                            <label className="form-label mb-0" style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--cp-text-secondary)' }}>
+                              Target Municipal Command Desk
+                            </label>
+                            <div
+                              className="glass-input d-flex align-items-center px-3 text-secondary small"
+                              style={{ height: '42px', background: 'rgba(9, 23, 71, 0.72)', borderRadius: '10px' }}
+                            >
+                              <i className="bi bi-building me-2 text-primary" />
+                              <span className="text-light text-truncate">
+                                Civic Operations ({address.split(',')[0] || 'Tamil Nadu Command'})
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="col-12">
+                          <label
+                            htmlFor="reporter-additional-msg"
+                            className="form-label small fw-semibold text-secondary"
+                          >
+                            Additional Note for Municipal Officer (Optional)
+                          </label>
+                          <textarea
+                            id="reporter-additional-msg"
+                            rows={2}
+                            className="form-control"
+                            placeholder="e.g. Heavy peak-hour school traffic nearby. Please escalate for immediate repair."
+                            value={additionalMessage}
+                            onChange={(e) => setAdditionalMessage(e.target.value)}
+                            style={{
+                              background: 'rgba(9, 23, 71, 0.65)',
+                              color: '#F4F7FF',
+                              borderRadius: '12px',
+                              border: '1px solid rgba(125, 178, 255, 0.25)',
+                            }}
+                          />
+                        </div>
+                        <div className="col-12">
+                          <div className="form-check d-flex align-items-center gap-2">
+                            <input
+                              id="consent-check"
+                              type="checkbox"
+                              className="form-check-input"
+                              checked={consentToShareContact}
+                              onChange={(e) => setConsentToShareContact(e.target.checked)}
+                              style={{ cursor: 'pointer' }}
+                            />
+                            <label
+                              htmlFor="consent-check"
+                              className="form-check-label small text-secondary"
+                              style={{ cursor: 'pointer', fontSize: '0.82rem' }}
+                            >
+                              Authorize inclusion of my contact details in the official municipal resolution &amp; PDF dossier.
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    </GlassSurface>
+                  </div>
+
+                  {/* RIGHT COLUMN: STICKY GEOSPATIAL LOCK & SUBMIT BAR */}
+                  <div className="col-12 col-xl-5">
+                    <GlassSurface
+                      tier="ultra"
+                      depth="3d"
+                      glow
+                      borderRadius={22}
+                      className="p-4"
+                      style={{ position: 'sticky', top: '96px' }}
+                    >
+                      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+                        <div className="d-flex align-items-center gap-2">
+                          <span
+                            className="d-inline-flex align-items-center justify-content-center rounded-circle"
+                            style={{ width: 30, height: 30, background: 'rgba(33, 217, 139, 0.16)', color: '#21D98B' }}
+                          >
+                            <i className="bi bi-geo-alt-fill" />
+                          </span>
+                          <h5 className="fw-bold mb-0 text-white fs-6">3. Pin &amp; Lock Location</h5>
+                        </div>
+                        <div className="d-flex align-items-center gap-2">
+                          <LocationAccuracyBadge
+                            reading={
+                              gpsMeta && addressSource === 'gps'
+                                ? {
+                                    accuracy: gpsMeta.accuracy,
+                                    source: locationSource,
+                                    isFresh: locationSource === 'device',
+                                    timestamp: Date.parse(gpsMeta.timestamp) || Date.now(),
+                                  }
+                                : hasExplicitLocationSelection
+                                  ? {
+                                      accuracy: gpsMeta?.accuracy ?? 10,
+                                      source: locationSource,
+                                      isFresh: true,
+                                      timestamp: Date.now(),
+                                    }
+                                  : null
+                            }
+                            status={gpsStatus === 'acquiring' || gpsStatus === 'requesting' ? 'acquiring' : undefined}
+                          />
+                        </div>
+                      </div>
+
+                      <div
+                        className="mb-3 position-relative"
+                        style={{
+                          height: '290px',
+                          borderRadius: '16px',
+                          overflow: 'hidden',
+                          border: '1px solid rgba(125, 178, 255, 0.28)',
+                        }}
+                      >
+                        <GoogleMapView
+                          initialLat={coordinates[1]}
+                          initialLng={coordinates[0]}
+                          initialZoom={16}
+                          accuracyMeters={gpsMeta?.accuracy}
+                          markerSource={
+                            locationSource === 'device'
+                              ? 'CURRENT_GPS'
+                              : locationSource === 'ip'
+                                ? 'IP_FALLBACK'
+                                : 'MAP_SELECTION'
+                          }
+                          onLocationSelect={(loc) => {
+                            setCoordinates([loc.longitude, loc.latitude]);
+                            setAddress(loc.formattedAddress);
+                            setAddressSource('map_click');
+                            setLocationSource('manual');
+                            setHasExplicitLocationSelection(true);
+                            setManuallyAdjusted(Boolean(gpsMeta));
+                            setLocationConfirmed(true);
+                            setGpsStatus('idle');
+                          }}
+                          showSearchBar={true}
+                        />
+                        <div
+                          className="position-absolute bottom-0 start-0 m-2 px-2 py-1 rounded font-monospace text-info"
+                          style={{ background: 'rgba(5, 7, 17, 0.8)', fontSize: '0.7rem', pointerEvents: 'none' }}
+                        >
+                          {coordinates[1].toFixed(5)}°, {coordinates[0].toFixed(5)}°
+                        </div>
+                      </div>
+
+                      <div className="row g-2 align-items-end mb-3">
+                        <div className="col-12 col-sm-7">
+                          <GlassInput
+                            label="Municipal Address *"
+                            required
+                            icon="geo-alt"
+                            value={address}
+                            onChange={(e) => {
+                              setAddress(e.target.value);
+                              setAddressSource('manual');
+                            }}
+                          />
+                        </div>
+                        <div className="col-12 col-sm-5">
+                          <GlassButton
+                            type="button"
+                            variant={gpsStatus === 'locked' ? 'success' : 'secondary'}
+                            size="sm"
+                            pill={false}
+                            className="w-100 py-2"
+                            style={{ borderRadius: '10px', height: '42px' }}
+                            disabled={gpsStatus === 'requesting' || gpsStatus === 'acquiring' || gpsStatus === 'geocoding'}
+                            onClick={handleGetLocation}
+                          >
+                            {gpsStatus === 'requesting' || gpsStatus === 'acquiring' ? (
+                              <>
+                                <span className="spinner-border spinner-border-sm text-info" role="status" />
+                                <span className="small">Acquiring GPS...</span>
+                              </>
+                            ) : gpsStatus === 'geocoding' ? (
+                              <>
+                                <span className="spinner-border spinner-border-sm text-primary" role="status" />
+                                <span className="small">Resolving...</span>
+                              </>
+                            ) : gpsStatus === 'locked' ? (
+                              <>
+                                <i className="bi bi-check-circle-fill text-success" />
+                                <span className="small">{gpsMeta ? `GPS ±${gpsMeta.accuracy}m` : 'GPS Locked'}</span>
+                              </>
+                            ) : gpsStatus === 'permission_denied' ? (
+                              <>
+                                <i className="bi bi-shield-x text-danger" />
+                                <span className="small">Permission Denied</span>
+                              </>
+                            ) : gpsStatus === 'geocoding_failed' ? (
+                              <>
+                                <i className="bi bi-geo-fill text-warning" />
+                                <span className="small">Coords Locked</span>
+                              </>
+                            ) : (
+                              <>
+                                <i className="bi bi-crosshair text-info" />
+                                <span className="small">Sync GPS Lock</span>
+                              </>
+                            )}
+                          </GlassButton>
+                        </div>
+                      </div>
+
+                      {gpsStatus === 'locked' && addressSource === 'gps' && gpsMeta && (
+                        <div
+                          className="mb-3 px-3 py-2 rounded-3 small d-flex align-items-center justify-content-between"
+                          style={{
+                            background: 'rgba(33, 217, 139, 0.1)',
+                            border: '1px solid rgba(33, 217, 139, 0.35)',
+                            color: '#21D98B',
+                            fontSize: '0.76rem',
+                          }}
+                        >
+                          <span>
+                            <i className="bi bi-shield-check me-1" />
+                            GPS Fix: <strong>±{gpsMeta.accuracy}m</strong>
+                          </span>
+                          <span className="font-monospace text-secondary">{new Date(gpsMeta.timestamp).toLocaleTimeString()}</span>
+                        </div>
+                      )}
+
+                      {gpsStatus === 'permission_denied' && (
+                        <div className="mb-3 p-2.5 px-3 rounded-3 small" style={{ background: 'rgba(255, 83, 107, 0.12)', border: '1px solid rgba(255, 83, 107, 0.35)', color: '#E2E8F0', fontSize: '0.76rem' }}>
+                          <strong className="text-danger d-block mb-1">Location Permission Denied</strong>
+                          Allow Location in your browser site settings and retry Sync GPS Lock, or click directly on the map above.
+                        </div>
+                      )}
+
+                      {gpsStatus === 'timeout' && (
+                        <div className="mb-3 p-2.5 px-3 rounded-3 small d-flex flex-wrap align-items-center justify-content-between gap-2" style={{ background: 'rgba(255, 181, 71, 0.12)', border: '1px solid rgba(255, 181, 71, 0.35)', color: '#FFB547', fontSize: '0.75rem' }}>
+                          <span>Device location timed out. Pin on map or use coarse fallback:</span>
+                          <GlassButton
+                            type="button"
+                            variant="secondary"
+                            size="xs"
+                            onClick={() => {
+                              void fetchApproximateIpFallback().then(async (res) => {
+                                if (res.available && res.reading) {
+                                  setCoordinates([res.reading.longitude, res.reading.latitude]);
+                                  setLocationSource('ip');
+                                  setGpsMeta({
+                                    lat: res.reading.latitude,
+                                    lng: res.reading.longitude,
+                                    accuracy: res.reading.accuracy,
+                                    timestamp: new Date(res.reading.timestamp).toISOString(),
+                                  });
+                                  setHasExplicitLocationSelection(true);
+                                  setLocationConfirmed(false);
+                                  try {
+                                    const rev = await reverseGeocode(res.reading.latitude, res.reading.longitude, {
+                                      preserveAccuracy: res.reading.accuracy,
+                                      preserveSource: 'MAP_SELECTION',
+                                    });
+                                    setAddress(rev.formattedAddress);
+                                  } catch {
+                                    setAddress(`${res.city || 'Approximate Area'} (IP Coarse Estimate)`);
+                                  }
+                                } else {
+                                  toast.info('Approximate IP Unavailable', res.note || 'Please click your exact location on the map.');
+                                }
+                              });
+                            }}
+                          >
+                            Use Approx. Area
+                          </GlassButton>
+                        </div>
+                      )}
+
+                      <label
+                        className="mb-3 p-3 rounded-3 d-flex align-items-start gap-2 small"
+                        style={{
+                          cursor: 'pointer',
+                          background: locationConfirmed ? 'rgba(33, 217, 139, 0.1)' : 'rgba(255, 181, 71, 0.08)',
+                          border: `1px solid ${locationConfirmed ? 'rgba(33, 217, 139, 0.35)' : 'rgba(255, 181, 71, 0.35)'}`,
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          className="form-check-input mt-0.5 flex-shrink-0"
+                          checked={locationConfirmed}
+                          onChange={(e) => {
+                            setHasExplicitLocationSelection(true);
+                            setLocationConfirmed(e.target.checked);
                           }}
                         />
-                      </div>
-                    </div>
-                    <div className="col-12 mt-2">
-                      <div className="form-check d-flex align-items-center gap-2">
-                        <input
-                          id="consent-check"
-                          type="checkbox"
-                          className="form-check-input"
-                          checked={consentToShareContact}
-                          onChange={(e) => setConsentToShareContact(e.target.checked)}
-                          style={{ cursor: 'pointer' }}
-                        />
-                        <label
-                          htmlFor="consent-check"
-                          className="form-check-label small text-secondary"
-                          style={{ cursor: 'pointer', fontSize: '0.82rem' }}
+                        <span style={{ color: '#E2E8F0', fontSize: '0.78rem', lineHeight: 1.45 }}>
+                          <strong>Verify pin site:</strong> Marker matches physical hazard ({coordinates[1].toFixed(5)}, {coordinates[0].toFixed(5)}).
+                        </span>
+                      </label>
+
+                      <div className="d-flex flex-column gap-2 pt-2 border-top border-secondary border-opacity-25">
+                        <GlassButton
+                          variant="primary"
+                          size="lg"
+                          type="submit"
+                          glow
+                          className="w-100"
+                          loading={loading || dispatchLoading}
+                          icon="send-fill"
                         >
-                          Authorize inclusion of my contact information in the official municipal PDF report dossier.
-                        </label>
+                          {submissionState === 'validating'
+                            ? 'Validating Incident...'
+                            : submissionState === 'submitting_report'
+                            ? 'Saving Incident to Grid...'
+                            : submissionState === 'report_saved' || submissionState === 'generating_pdf' || dispatchLoading
+                            ? 'Generating Dossier & Transmitting...'
+                            : 'Submit to Municipal Command'}
+                        </GlassButton>
+                        <button
+                          type="button"
+                          onClick={() => setStep('capture')}
+                          className="btn btn-link btn-sm text-secondary text-decoration-none"
+                        >
+                          &larr; Change Photo / Restart Intake
+                        </button>
                       </div>
-                    </div>
+                    </GlassSurface>
                   </div>
-                </div>
-
-                {error && (
-                  <div className="alert alert-danger py-2 px-3 small mb-2 d-flex align-items-center gap-2">
-                    <i className="bi bi-exclamation-octagon-fill flex-shrink-0" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
-                <div className="d-flex justify-content-between align-items-center mt-3 pt-3 border-top border-secondary border-opacity-25">
-                  <button
-                    type="button"
-                    onClick={() => setStep('capture')}
-                    className="btn btn-link text-secondary text-decoration-none"
-                  >
-                    ← Retake Photo
-                  </button>
-                  <GlassButton
-                    variant="primary"
-                    size="lg"
-                    type="submit"
-                    loading={loading || dispatchLoading}
-                    icon="send-fill"
-                  >
-                    {submissionState === 'validating'
-                      ? 'Validating Incident...'
-                      : submissionState === 'submitting_report'
-                      ? 'Saving Incident to Grid...'
-                      : submissionState === 'report_saved' || submissionState === 'generating_pdf' || dispatchLoading
-                      ? 'Generating Vector PDF & Transmitting...'
-                      : 'Submit to Municipal Command'}
-                  </GlassButton>
                 </div>
               </form>
-            </GlassSurface>
+            </div>
           )}
 
-          {/* ── STEP 4: SUCCESS MASTER INCIDENT SUMMARY & EXPORT ── */}
+          {/* ── STEP 4: SUCCESS MASTER DISPATCH & 8-FORMAT EXPORT ── */}
           {step === 'success' && (
-            <GlassSurface tier="ultra" depth="3d" glow className="p-4 p-md-5 text-center">
-              <div
-                style={{
-                  width: '68px',
-                  height: '68px',
-                  borderRadius: '50%',
-                  background: 'rgba(48, 209, 88, 0.2)',
-                  color: '#30D158',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '2.2rem',
-                  marginBottom: '1rem',
-                  boxShadow: '0 0 35px rgba(48, 209, 88, 0.45)',
-                }}
-              >
-                <i className="bi bi-check2-circle" />
-              </div>
-
-              <h3 className="fw-bold mb-1 text-white">Incident Dispatched to Municipal Grid</h3>
-              <p className="text-secondary small mx-auto mb-4" style={{ maxWidth: '480px', lineHeight: 1.6 }}>
-                Your report has been verified by the AI engine, saved to the statewide municipal database, and routed to the corresponding department work order queue.
-              </p>
-
-              {/* Dossier Card */}
-              <div
-                className="p-3.5 rounded-4 mx-auto mb-4 text-start"
-                style={{
-                  maxWidth: '560px',
-                  background: 'rgba(0, 0, 0, 0.45)',
-                  border: '1px solid var(--cp-glass-border)',
-                }}
-              >
-                <div className="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-secondary border-opacity-20">
-                  <div className="d-flex align-items-center gap-2">
-                    <span className="font-monospace text-primary fw-bold fs-6">
-                      {createdIncident?.incidentNumber || 'CP-2026-X8K9'}
-                    </span>
-                    <span className="badge bg-secondary bg-opacity-25 text-light small text-uppercase">
-                      {(createdIncident?.category || effectiveCategory).replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                  <StatusPill status="reported" size="sm" />
-                </div>
-
-                <h6 className="fw-bold mb-1 text-white">{createdIncident?.title || title}</h6>
-                <div className="small text-secondary mb-3">{address}</div>
-
-                {/* Dispatch Verification Section */}
+            <AnimatedContent distance={20} duration={0.45} trigger="mount">
+              <GlassSurface tier="ultra" depth="3d" glow borderRadius={24} className="p-4 p-md-5 text-center mx-auto" style={{ maxWidth: '760px' }}>
                 <div
-                  className="p-2.5 rounded-3 mb-3 small"
                   style={{
-                    background:
-                      dispatchResult?.status === 'failed'
-                        ? 'rgba(239, 68, 68, 0.12)'
-                        : 'rgba(10, 132, 255, 0.1)',
-                    border:
-                      dispatchResult?.status === 'failed'
-                        ? '1px solid rgba(239, 68, 68, 0.3)'
-                        : '1px solid rgba(159, 201, 255, 0.25)',
+                    width: '68px',
+                    height: '68px',
+                    borderRadius: '50%',
+                    background: 'rgba(33, 217, 139, 0.18)',
+                    color: '#21D98B',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '2.2rem',
+                    marginBottom: '1rem',
+                    boxShadow: '0 0 32px rgba(33, 217, 139, 0.35)',
                   }}
                 >
-                  <div className="d-flex justify-content-between align-items-center mb-1">
-                    <span className="text-secondary fw-semibold">Municipal Dispatch Status:</span>
-                    {dispatchResult?.status === 'sent' ? (
-                      <span className="badge bg-success bg-opacity-30 text-success fw-bold">
-                        <i className="bi bi-check-circle-fill me-1" />
-                        Transmitted via Resend
+                  <i className="bi bi-check2-circle" />
+                </div>
+
+                <h3 className="fw-bold mb-1 text-white">Incident Dispatched to Municipal Grid</h3>
+                <p className="text-secondary small mx-auto mb-4" style={{ maxWidth: '520px', lineHeight: 1.6 }}>
+                  Your report has been persisted to the municipal ledger, evaluated by AI telemetry, and queued for departmental worker assignment &amp; Resend notifications.
+                </p>
+
+                <div
+                  className="p-3.5 rounded-4 mx-auto mb-4 text-start"
+                  style={{
+                    maxWidth: '620px',
+                    background: 'rgba(5, 7, 17, 0.55)',
+                    border: '1px solid rgba(125, 178, 255, 0.22)',
+                  }}
+                >
+                  <div className="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-secondary border-opacity-20">
+                    <div className="d-flex align-items-center gap-2">
+                      <span className="font-monospace text-info fw-bold fs-6">
+                        {createdIncident?.incidentNumber || 'CP-2026-X8K9'}
                       </span>
-                    ) : dispatchResult?.status === 'simulated' ? (
-                      <span className="badge bg-info bg-opacity-30 text-info fw-bold">
-                        <i className="bi bi-shield-check me-1" />
-                        Simulated Mode (Dev)
+                      <span className="badge bg-primary bg-opacity-25 text-light small text-uppercase">
+                        {(createdIncident?.category || effectiveCategory).replace(/_/g, ' ')}
                       </span>
-                    ) : dispatchResult?.status === 'failed' ? (
-                      <span className="badge bg-danger bg-opacity-30 text-danger fw-bold">
-                        <i className="bi bi-exclamation-triangle-fill me-1" />
-                        Delivery Pending / Retrying
-                      </span>
-                    ) : (
-                      <span className="badge bg-warning bg-opacity-30 text-warning fw-bold">
-                        Processing Dispatch...
-                      </span>
+                    </div>
+                    <StatusPill status="reported" size="sm" />
+                  </div>
+
+                  <h6 className="fw-bold mb-1 text-white">{createdIncident?.title || title}</h6>
+                  <div className="small text-secondary mb-3">{address}</div>
+
+                  <div
+                    className="p-2.5 rounded-3 mb-3 small"
+                    style={{
+                      background:
+                        dispatchResult?.status === 'failed'
+                          ? 'rgba(255, 83, 107, 0.12)'
+                          : 'rgba(59, 130, 246, 0.12)',
+                      border:
+                        dispatchResult?.status === 'failed'
+                          ? '1px solid rgba(255, 83, 107, 0.3)'
+                          : '1px solid rgba(125, 178, 255, 0.25)',
+                    }}
+                  >
+                    <div className="d-flex justify-content-between align-items-center mb-1">
+                      <span className="text-secondary fw-semibold">Resend Outbox Notification Status:</span>
+                      {dispatchResult?.status === 'sent' ? (
+                        <span className="badge bg-success bg-opacity-25 text-success fw-bold">
+                          <i className="bi bi-check-circle-fill me-1" />
+                          Queued &amp; Transmitted
+                        </span>
+                      ) : dispatchResult?.status === 'simulated' ? (
+                        <span className="badge bg-info bg-opacity-25 text-info fw-bold">
+                          Simulated Mode (Dev)
+                        </span>
+                      ) : dispatchResult?.status === 'failed' ? (
+                        <span className="badge bg-danger bg-opacity-25 text-danger fw-bold">
+                          Delivery Pending / Retrying
+                        </span>
+                      ) : (
+                        <span className="badge bg-warning bg-opacity-25 text-warning fw-bold">
+                          Processing Outbox...
+                        </span>
+                      )}
+                    </div>
+
+                    {dispatchResult?.message && (
+                      <div className="text-secondary" style={{ fontSize: '0.78rem' }}>{dispatchResult.message}</div>
+                    )}
+
+                    {dispatchResult?.status === 'failed' && (
+                      <div className="mt-2 pt-2 border-top border-danger border-opacity-25 d-flex justify-content-between align-items-center">
+                        <span className="text-danger small">{dispatchResult.error || 'Provider communication delayed.'}</span>
+                        <GlassButton type="button" onClick={handleRetryDispatch} disabled={dispatchLoading} variant="danger" size="xs">
+                          {dispatchLoading ? 'Retrying...' : 'Retry Dispatch'}
+                        </GlassButton>
+                      </div>
                     )}
                   </div>
 
-                  {dispatchResult?.recipient && (
-                    <div className="d-flex justify-content-between align-items-center text-secondary" style={{ fontSize: '0.78rem' }}>
-                      <span>Destination Desk:</span>
-                      <span className="text-light font-monospace">{dispatchResult.recipient}</span>
-                    </div>
-                  )}
+                  <div className="d-flex justify-content-between align-items-center pt-2 border-top border-secondary border-opacity-25 small">
+                    <span className="text-secondary">Expected SLA Resolution Target:</span>
+                    <span className="fw-bold text-info">Within 4 Hours</span>
+                  </div>
+                </div>
 
-                  {dispatchResult?.messageId && (
-                    <div className="d-flex justify-content-between align-items-center text-secondary" style={{ fontSize: '0.78rem' }}>
-                      <span>Provider Message ID:</span>
-                      <span className="text-info font-monospace">{dispatchResult.messageId}</span>
-                    </div>
-                  )}
+                {/* Multi-Format Dossier Export Toolbar (All 8 Supported Formats) */}
+                <div className="mx-auto mb-4" style={{ maxWidth: '620px' }}>
+                  <div className="d-flex align-items-center justify-content-between mb-2 px-1">
+                    <span className="text-secondary small fw-semibold text-uppercase" style={{ letterSpacing: '0.04em', fontSize: '0.72rem' }}>
+                      Authoritative Incident Dossier Exports
+                    </span>
+                    <span className="badge bg-secondary bg-opacity-25 text-light" style={{ fontSize: '0.68rem' }}>
+                      All 8 Formats Supported
+                    </span>
+                  </div>
 
-                  {dispatchResult?.pdfSizeBytes && (
-                    <div className="d-flex justify-content-between align-items-center text-secondary" style={{ fontSize: '0.78rem' }}>
-                      <span>PDF Attachment Size:</span>
-                      <span className="text-light">{Math.round(dispatchResult.pdfSizeBytes / 1024)} KB (Vector Dossier)</span>
-                    </div>
-                  )}
-
-                  {dispatchResult?.status === 'failed' && (
-                    <div className="mt-2 pt-2 border-top border-danger border-opacity-25 d-flex justify-content-between align-items-center">
-                      <span className="text-danger small">{dispatchResult.error || 'Provider communication delayed.'}</span>
-                      <button
+                  <div className="d-flex flex-wrap gap-2 justify-content-center">
+                    <GlassButton type="button" variant="primary" size="sm" pill={false} loading={downloadingFormat === 'pdf'} disabled={downloadingFormat !== null} onClick={handleDownloadPdf} icon="file-earmark-pdf-fill">
+                      PDF Dossier
+                    </GlassButton>
+                    {(['docx', 'xlsx', 'csv', 'json', 'txt', 'html', 'zip'] as const).map((fmt) => (
+                      <GlassButton
+                        key={fmt}
                         type="button"
-                        onClick={handleRetryDispatch}
-                        disabled={dispatchLoading}
-                        className="btn btn-sm btn-outline-danger py-0 px-2"
+                        variant={fmt === 'zip' ? 'ice' : 'secondary'}
+                        size="sm"
+                        pill={false}
+                        loading={downloadingFormat === fmt}
+                        disabled={downloadingFormat !== null}
+                        onClick={() => handleDownloadFormat(fmt)}
                       >
-                        {dispatchLoading ? 'Retrying...' : 'Retry Dispatch'}
-                      </button>
-                    </div>
-                  )}
+                        {fmt.toUpperCase()}
+                      </GlassButton>
+                    ))}
+                    <GlassButton type="button" variant="ghost" size="sm" pill={false} onClick={handlePrintReport} icon="printer">
+                      Print
+                    </GlassButton>
+                  </div>
                 </div>
 
-                <div className="d-flex justify-content-between align-items-center pt-2 border-top border-secondary border-opacity-25 small">
-                  <span className="text-secondary">Expected SLA Resolution:</span>
-                  <span className="fw-bold text-info">Within 4 Hours</span>
+                <div className="d-flex flex-wrap justify-content-center gap-3 pt-2">
+                  <Link to="/dashboard">
+                    <GlassButton variant="primary" size="md" glow icon="grid-1x2">
+                      Open in My Dashboard
+                    </GlassButton>
+                  </Link>
+                  <Link to="/live-map">
+                    <GlassButton variant="secondary" size="md" icon="geo-alt-fill">
+                      Open Live City Map
+                    </GlassButton>
+                  </Link>
                 </div>
-              </div>
-
-              {/* Professional Report Download & Export Toolbar */}
-              <div className="mx-auto mb-4" style={{ maxWidth: '560px' }}>
-                <div className="d-flex align-items-center justify-content-between mb-2 px-1">
-                  <span className="text-secondary small fw-semibold text-uppercase" style={{ letterSpacing: '0.04em', fontSize: '0.72rem' }}>
-                    Authoritative Dossier &amp; Export Options
-                  </span>
-                  <span className="badge bg-secondary bg-opacity-30 text-light" style={{ fontSize: '0.68rem' }}>
-                    Tamper-Resistant Record
-                  </span>
-                </div>
-
-                <div className="d-flex flex-wrap gap-2 justify-content-center">
-                  <button
-                    type="button"
-                    disabled={downloadingFormat !== null}
-                    onClick={handleDownloadPdf}
-                    className="btn btn-primary d-inline-flex align-items-center gap-2 px-3 py-2 rounded-3 shadow-sm"
-                    style={{ background: 'linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%)', border: 'none' }}
-                  >
-                    {downloadingFormat === 'pdf' ? (
-                      <>
-                        <span className="spinner-border spinner-border-sm" role="status" />
-                        <span>Downloading PDF...</span>
-                      </>
-                    ) : (
-                      <>
-                        <i className="bi bi-file-earmark-pdf-fill" />
-                        <span>Download PDF Dossier</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={downloadingFormat !== null}
-                    onClick={handleExportJson}
-                    className="btn btn-outline-light d-inline-flex align-items-center gap-1.5 px-3 py-2 rounded-3"
-                    style={{ borderColor: 'rgba(159, 201, 255, 0.3)' }}
-                  >
-                    {downloadingFormat === 'json' ? (
-                      <>
-                        <span className="spinner-border spinner-border-sm text-info" role="status" />
-                        <span>Exporting...</span>
-                      </>
-                    ) : (
-                      <>
-                        <i className="bi bi-code-square text-info" />
-                        <span>Export JSON</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={downloadingFormat !== null}
-                    onClick={handleExportCsv}
-                    className="btn btn-outline-light d-inline-flex align-items-center gap-1.5 px-3 py-2 rounded-3"
-                    style={{ borderColor: 'rgba(159, 201, 255, 0.3)' }}
-                  >
-                    {downloadingFormat === 'csv' ? (
-                      <>
-                        <span className="spinner-border spinner-border-sm text-success" role="status" />
-                        <span>Exporting...</span>
-                      </>
-                    ) : (
-                      <>
-                        <i className="bi bi-file-earmark-spreadsheet text-success" />
-                        <span>Export CSV</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={downloadingFormat !== null}
-                    onClick={handleExportTxt}
-                    className="btn btn-outline-light d-inline-flex align-items-center gap-1.5 px-3 py-2 rounded-3"
-                    style={{ borderColor: 'rgba(159, 201, 255, 0.3)' }}
-                  >
-                    {downloadingFormat === 'txt' ? (
-                      <>
-                        <span className="spinner-border spinner-border-sm text-warning" role="status" />
-                        <span>Exporting...</span>
-                      </>
-                    ) : (
-                      <>
-                        <i className="bi bi-file-earmark-text text-warning" />
-                        <span>Export TXT</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handlePrintReport}
-                    className="btn btn-outline-secondary d-inline-flex align-items-center gap-1.5 px-3 py-2 rounded-3"
-                  >
-                    <i className="bi bi-printer" />
-                    Print
-                  </button>
-                </div>
-              </div>
-
-              {/* Navigation Actions */}
-              <div className="d-flex justify-content-center gap-3 pt-2">
-                <Link to="/dashboard">
-                  <GlassButton variant="primary" size="md" icon="grid-1x2">
-                    Open in My Feed
-                  </GlassButton>
-                </Link>
-                <Link to="/live-map">
-                  <GlassButton variant="secondary" size="md" icon="box-seam">
-                    Locate on 3D Twin
-                  </GlassButton>
-                </Link>
-              </div>
-            </GlassSurface>
+              </GlassSurface>
+            </AnimatedContent>
           )}
         </div>
       </div>

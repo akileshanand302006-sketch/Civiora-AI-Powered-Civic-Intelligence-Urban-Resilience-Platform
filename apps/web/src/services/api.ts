@@ -26,9 +26,30 @@ export const api = axios.create({
   withCredentials: true,
 });
 
+export function getStoredAccessToken(): string | null {
+  return localStorage.getItem('cp_access_token') || sessionStorage.getItem('cp_access_token');
+}
+
+export function getStoredRefreshToken(): string | null {
+  return localStorage.getItem('cp_refresh_token') || sessionStorage.getItem('cp_refresh_token');
+}
+
+export function getStoredUserJson(): string | null {
+  return localStorage.getItem('cp_user') || sessionStorage.getItem('cp_user');
+}
+
+export function clearAllStoredAuth(): void {
+  localStorage.removeItem('cp_access_token');
+  localStorage.removeItem('cp_refresh_token');
+  localStorage.removeItem('cp_user');
+  sessionStorage.removeItem('cp_access_token');
+  sessionStorage.removeItem('cp_refresh_token');
+  sessionStorage.removeItem('cp_user');
+}
+
 // Request interceptor: attach bearer token
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('cp_access_token');
+  const token = getStoredAccessToken();
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -76,21 +97,21 @@ api.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const refreshToken = localStorage.getItem('cp_refresh_token');
-        if (!refreshToken) {
-          throw new Error('No refresh token');
-        }
-
-        const res = await axios.post(`${API_BASE_URL}/auth/refresh`, {
-          refreshToken,
-        });
+        const refreshToken = getStoredRefreshToken();
+        const res = await axios.post(
+          `${API_BASE_URL}/auth/refresh`,
+          refreshToken ? { refreshToken } : {},
+          { withCredentials: true },
+        );
 
         const newAccessToken = res.data.data.accessToken;
         const newRefreshToken = res.data.data.refreshToken;
+        const useSessionOnly = Boolean(sessionStorage.getItem('cp_access_token') && !localStorage.getItem('cp_access_token'));
+        const storage = useSessionOnly ? sessionStorage : localStorage;
 
-        localStorage.setItem('cp_access_token', newAccessToken);
+        storage.setItem('cp_access_token', newAccessToken);
         if (newRefreshToken) {
-          localStorage.setItem('cp_refresh_token', newRefreshToken);
+          storage.setItem('cp_refresh_token', newRefreshToken);
         }
 
         processQueue(null, newAccessToken);
@@ -101,9 +122,7 @@ api.interceptors.response.use(
         return api(originalRequest);
       } catch (refreshErr) {
         processQueue(refreshErr, null);
-        localStorage.removeItem('cp_access_token');
-        localStorage.removeItem('cp_refresh_token');
-        localStorage.removeItem('cp_user');
+        clearAllStoredAuth();
         window.dispatchEvent(new Event('auth:unauthorized'));
         return Promise.reject(refreshErr);
       } finally {

@@ -1,12 +1,14 @@
 # ============================================================
-# CivicPulse AI Service Entry Point (FastAPI)
+# CivicPulse / Civiora AI Service Entry Point (FastAPI)
 # ============================================================
 
+import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.api.routes import (
     health,
+    predict,
     ai_analysis,
     detector,
     ocr,
@@ -18,23 +20,29 @@ from app.api.routes import (
     risk,
 )
 
-app = FastAPI(
-    title="Civiora AI Intelligence Engine",
-    description="Production Multi-modal AI Service: YOLO11, PaddleOCR, Qwen2.5-VL, CLIP, and Damage Segmentation",
-    version="1.0.0",
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 
-# CORS
+app = FastAPI(
+    title="Civiora AI Intelligence Engine",
+    description="Modular YOLO26n / YOLO11n Civic Issue Detection, Validation & Inference API",
+    version="2.0.0",
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins_list or ["*"],
+    allow_origins=settings.cors_origins_list or ["http://localhost:5173", "http://localhost:4000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Include Core Liveness & Readiness Probes
+# Core health & production detection endpoints (/health, /model/info, /predict, /predict/batch, /feedback)
 app.include_router(health.router)
+app.include_router(predict.router)
+app.include_router(predict.router, prefix="/api/v1")
 
 # Mount Civiora Unified Multimodal AI API (/api/v1)
 app.include_router(ai_analysis.router, prefix="/api/v1")
@@ -60,8 +68,8 @@ app.include_router(risk.router, prefix="/api/v1")
 @app.get("/")
 def root():
     return {
-        "service": "CivicPulse AI Service",
-        "version": "1.0.0",
+        "service": "Civiora AI Service",
+        "version": "2.0.0",
         "docs": "/docs",
     }
 

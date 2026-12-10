@@ -27,13 +27,21 @@ export const inngestHandler = serve({
  * Helper to emit an event to Inngest safely
  */
 export async function emitInngestEvent(name: string, data: Record<string, any>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await inngest.send({
-      name: name as any,
-      data,
-    });
+    await Promise.race([
+      inngest.send({
+        name: name as any,
+        data,
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Inngest event dispatch timed out (3000ms)')), 3000);
+      }),
+    ]);
     logger.info({ event: name }, '[Inngest] Event dispatched to workflow queue');
   } catch (err: any) {
     logger.warn({ event: name, err: err.message }, '[Inngest] Background event queue note (standalone mode)');
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }

@@ -10,6 +10,7 @@ export interface ISession extends Document {
   organizationId: Types.ObjectId;
   tokenFamily: string;
   refreshTokenHash: string;
+  previousRefreshTokenHashes: string[];
   deviceInfo: {
     userAgent: string;
     os: string;
@@ -46,6 +47,12 @@ const sessionSchema = new Schema<ISession>(
     refreshTokenHash: {
       type: String,
       required: true,
+      index: true,
+    },
+    previousRefreshTokenHashes: {
+      type: [String],
+      default: [],
+      index: true,
     },
     deviceInfo: {
       userAgent: { type: String, default: '' },

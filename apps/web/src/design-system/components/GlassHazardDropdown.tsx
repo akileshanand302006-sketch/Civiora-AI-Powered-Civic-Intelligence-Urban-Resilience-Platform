@@ -342,7 +342,7 @@ export const GlassHazardDropdown: React.FC<GlassHazardDropdownProps> = ({
                 setSearchQuery(e.target.value);
                 setActiveIndex(-1);
               }}
-              placeholder="Search 18 civic hazard categories..."
+              placeholder={`Search ${ALL_INCIDENT_CATEGORIES.length} civic hazard categories...`}
               className="form-control form-control-sm"
               style={{
                 background: 'rgba(8, 16, 32, 0.75)',

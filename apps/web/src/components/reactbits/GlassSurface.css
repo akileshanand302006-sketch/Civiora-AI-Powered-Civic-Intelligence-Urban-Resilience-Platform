@@ -1,0 +1,154 @@
+.glass-surface {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: opacity 0.26s ease-out;
+}
+
+.glass-surface__filter {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  z-index: -1;
+}
+
+.glass-surface__content {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem;
+  border-radius: inherit;
+  position: relative;
+  z-index: 1;
+}
+
+.glass-surface--svg {
+  background: linear-gradient(
+    145deg,
+    rgba(16, 40, 108, calc(0.32 + var(--glass-frost, 0) * 0.4)),
+    rgba(7, 18, 56, calc(0.48 + var(--glass-frost, 0) * 0.4))
+  );
+  backdrop-filter: var(--filter-id, url(#glass-filter)) saturate(var(--glass-saturation, 1));
+  -webkit-backdrop-filter: var(--filter-id, url(#glass-filter)) saturate(var(--glass-saturation, 1));
+  box-shadow:
+    inset 0 1px 0 0 rgba(125, 178, 255, 0.14),
+    0 14px 38px -10px rgba(3, 8, 28, 0.56);
+}
+
+.glass-surface--webgl {
+  box-shadow:
+    0 14px 38px -10px rgba(3, 8, 28, 0.56);
+}
+
+.glass-surface__canvas,
+.glass-surface__lens,
+.glass-surface__frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.glass-surface__lens {
+  transform: translateZ(0);
+}
+
+.glass-surface__frame {
+  background: rgba(9, 23, 71, calc(0.24 + var(--glass-frost, 0) * 0.55));
+  box-shadow: inset 0 1px 0 0 rgba(125, 178, 255, 0.1);
+}
+
+.glass-surface--fallback {
+  background: linear-gradient(
+    145deg,
+    rgba(16, 40, 108, calc(0.42 + var(--glass-frost, 0) * 0.35)),
+    rgba(7, 18, 56, calc(0.64 + var(--glass-frost, 0) * 0.3))
+  );
+  -webkit-backdrop-filter: blur(22px) saturate(calc(var(--glass-saturation, 1) * 1.35)) brightness(1.04);
+  backdrop-filter: blur(22px) saturate(calc(var(--glass-saturation, 1) * 1.35)) brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 0 rgba(125, 178, 255, 0.08),
+    0 16px 40px -12px rgba(3, 8, 28, 0.58);
+}
+
+.glass-surface__sheen,
+.glass-surface__rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.glass-surface__sheen {
+  background: linear-gradient(
+    135deg,
+    rgba(125, 178, 255, 0.09) 0%,
+    transparent 45%,
+    rgba(59, 130, 246, 0.06) 100%
+  );
+}
+
+.glass-surface__rim {
+  padding: 1px;
+  background: linear-gradient(
+    150deg,
+    rgba(125, 178, 255, 0.07),
+    transparent 42%,
+    transparent 65%,
+    rgba(59, 130, 246, 0.05)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+.glass-surface__line,
+.glass-surface__glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+}
+
+.glass-surface--svg .glass-surface__line,
+.glass-surface--webgl .glass-surface__line {
+  background: light-dark(color-mix(in oklch, black, transparent 85%), color-mix(in oklch, #E6F0FF, transparent 68%));
+}
+
+.glass-surface--svg .glass-surface__glow,
+.glass-surface--webgl .glass-surface__glow {
+  background: light-dark(color-mix(in oklch, black, transparent 90%), color-mix(in oklch, #7DB2FF, transparent 84%));
+}
+
+.glass-surface--fallback .glass-surface__line {
+  background: light-dark(color-mix(in oklch, black, transparent 88%), color-mix(in oklch, #E6F0FF, transparent 74%));
+}
+
+.glass-surface--fallback .glass-surface__glow {
+  background: light-dark(color-mix(in oklch, white, transparent 72%), color-mix(in oklch, #7DB2FF, transparent 86%));
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-surface--fallback {
+    background: light-dark(hsl(0 0% 100% / 0.72), hsl(224 77% 16% / 0.8));
+  }
+}
+
+.glass-surface:focus-visible {
+  outline: 2px solid light-dark(#3B82F6, #7DB2FF);
+  outline-offset: 2px;
+}

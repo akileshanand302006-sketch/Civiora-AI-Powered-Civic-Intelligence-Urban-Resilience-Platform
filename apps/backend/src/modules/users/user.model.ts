@@ -36,7 +36,13 @@ export interface IUser extends Document {
   };
   role: string;
   permissions: string[];
+  delegatedPermissions?: string[];
   departmentId?: Types.ObjectId;
+  skills?: string[];
+  serviceAreas?: string[];
+  availabilityStatus?: 'available' | 'busy' | 'off_duty' | 'unavailable';
+  maxConcurrentJobs?: number;
+  accountStatus?: 'active' | 'suspended' | 'locked' | 'pending_verification';
   savedLocations: ISavedLocation[];
   lastSelectedLocation?: {
     type: 'Point';
@@ -44,6 +50,8 @@ export interface IUser extends Document {
     formattedAddress: string;
     city?: string;
     state?: string;
+    district?: string;
+    districtId?: string;
     selectedAt: Date;
   };
   trust: {
@@ -117,9 +125,37 @@ const userSchema = new Schema<IUser>(
       type: [String],
       default: [],
     },
+    delegatedPermissions: {
+      type: [String],
+      default: [],
+    },
     departmentId: {
       type: Schema.Types.ObjectId,
       ref: 'Department',
+    },
+    skills: {
+      type: [String],
+      default: [],
+    },
+    serviceAreas: {
+      type: [String],
+      default: [],
+    },
+    availabilityStatus: {
+      type: String,
+      enum: ['available', 'busy', 'off_duty', 'unavailable'],
+      default: 'available',
+    },
+    maxConcurrentJobs: {
+      type: Number,
+      default: 5,
+      min: 1,
+      max: 25,
+    },
+    accountStatus: {
+      type: String,
+      enum: ['active', 'suspended', 'locked', 'pending_verification'],
+      default: 'active',
     },
     trust: {
       score: { type: Number, default: 50, min: 0, max: 100 },
@@ -174,6 +210,8 @@ const userSchema = new Schema<IUser>(
       formattedAddress: String,
       city: String,
       state: String,
+      district: String,
+      districtId: String,
       selectedAt: { type: Date, default: Date.now },
     },
     isActive: { type: Boolean, default: true },

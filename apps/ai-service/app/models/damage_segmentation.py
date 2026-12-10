@@ -8,14 +8,13 @@ import logging
 from typing import List, Dict, Any, Optional
 from PIL import Image
 import numpy as np
-from ultralytics import YOLO
 
 logger = logging.getLogger("civiora.ai.segmentation")
 
 
 class DamageSegmentationEngine:
     """
-    YOLO11 instance segmentation engine for civic infrastructure damage.
+    YOLO26n-seg / YOLO11-seg instance segmentation engine for civic infrastructure damage.
     Calculates pixel-level polygonal masks, bounding envelopes, and
     relative image damage surface coverage.
     """
@@ -23,12 +22,14 @@ class DamageSegmentationEngine:
     def __init__(self, model_path: str, conf_threshold: float = 0.35):
         self.model_path = model_path
         self.conf_threshold = conf_threshold
-        self.model_version = "YOLO11n-Seg-v1.0"
-        self._model: Optional[YOLO] = None
+        self.model_version = "civiora-yolo26n-seg-v1"
+        self._model: Any = None
 
-    def _load_model(self) -> YOLO:
+    def _load_model(self) -> Any:
         if self._model is None:
-            logger.info(f"Loading YOLO11-seg model from {self.model_path}")
+            from ultralytics import YOLO
+
+            logger.info(f"Loading YOLO segmentation model from {self.model_path}")
             self._model = YOLO(self.model_path)
         return self._model
 

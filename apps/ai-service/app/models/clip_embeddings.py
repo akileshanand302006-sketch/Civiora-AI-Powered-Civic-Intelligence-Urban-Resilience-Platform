@@ -9,7 +9,6 @@ import logging
 from typing import List, Dict, Any, Optional, Tuple
 from PIL import Image
 import numpy as np
-import torch
 
 logger = logging.getLogger("civiora.ai.clip")
 
@@ -55,13 +54,15 @@ class CLIPEmbeddingEngine:
         self.model_version = "CLIP-ViT-B-32-v1.0"
         self._processor = None
         self._model = None
-        self._device = "cuda" if torch.cuda.is_available() else "cpu"
+        self._device = "cpu"
 
     def _init_model(self):
         if self._model is not None:
             return
         try:
+            import torch
             from transformers import CLIPProcessor, CLIPModel
+            self._device = "cuda" if torch.cuda.is_available() else "cpu"
             logger.info(f"Loading CLIP model ({self.model_id}) on {self._device}...")
             self._processor = CLIPProcessor.from_pretrained(self.model_id)
             self._model = CLIPModel.from_pretrained(self.model_id).to(self._device)
@@ -80,6 +81,7 @@ class CLIPEmbeddingEngine:
 
         if self._model != "fallback" and self._processor is not None and self._model is not None:
             try:
+                import torch
                 inputs = self._processor(images=image, return_tensors="pt").to(self._device)
                 with torch.no_grad():
                     features = self._model.get_image_features(**inputs)

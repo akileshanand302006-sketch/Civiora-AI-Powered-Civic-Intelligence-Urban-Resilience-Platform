@@ -6,6 +6,7 @@ import { type Request, type Response, type NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
+import { env } from '../config/env.js';
 
 export function errorHandler(
   err: Error,
@@ -64,6 +65,41 @@ export function errorHandler(
     return;
   }
 
+  // Mongoose CastError (invalid ObjectId) & ValidationError
+  if (err.name === 'CastError') {
+    const castErr = err as unknown as { path?: string; value?: unknown };
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: `Invalid identifier format for field '${castErr.path || 'id'}'`,
+        requestId,
+      },
+    });
+    return;
+  }
+
+  if (err.name === 'ValidationError') {
+    const valErr = err as unknown as { errors?: Record<string, { message: string }> };
+    const details = Object.entries(valErr.errors || {}).reduce(
+      (acc, [k, v]) => {
+        acc[k] = v.message;
+        return acc;
+      },
+      {} as Record<string, string>,
+    );
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Schema validation failed',
+        details,
+        requestId,
+      },
+    });
+    return;
+  }
+
   // Mongoose duplicate key error
   const rawErr = err as unknown as Record<string, unknown>;
   if (rawErr.code === 11000) {
@@ -88,7 +124,10 @@ export function errorHandler(
     success: false,
     error: {
       code: 'INTERNAL_ERROR',
-      message: err.message || 'An unexpected error occurred',
+      message:
+        env.NODE_ENV === 'production'
+          ? 'An unexpected internal error occurred'
+          : err.message || 'An unexpected error occurred',
       requestId,
     },
   });

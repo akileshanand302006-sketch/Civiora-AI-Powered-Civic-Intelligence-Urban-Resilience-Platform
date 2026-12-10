@@ -100,6 +100,34 @@ export async function getNearby(req: Request, res: Response, next: NextFunction)
 export async function updateStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const user = req.user!;
+    const targetStatus = String(req.body.status || '').toLowerCase();
+
+    if (user.role === 'field_worker' && ['resolved', 'closed', 'assigned', 'rejected'].includes(targetStatus)) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN',
+          message: 'Field workers cannot mark reports resolved/closed or assign jobs directly. Use /worker/jobs/:jobId/* endpoints.',
+        },
+      });
+      return;
+    }
+
+    if (['resolved', 'closed'].includes(targetStatus)) {
+      const { Assignment } = await import('../operations/assignment.model.js');
+      const linked = await Assignment.findOne({ incidentId: req.params.id }).sort({ createdAt: -1 }).lean();
+      if (linked && linked.jobStatus !== 'APPROVED') {
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'COMPLETION_SUBMISSION_REQUIRED',
+            message: 'Cannot mark incident resolved without an approved worker completion submission via /manager/jobs/:jobId/approve-completion.',
+          },
+        });
+        return;
+      }
+    }
+
     const incident = await incidentService.updateIncidentStatus(
       req.params.id as string,
       user.org,
@@ -182,16 +210,155 @@ export async function verifyVote(req: Request, res: Response, next: NextFunction
 
 export async function metrics(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const orgId = req.user ? req.user.org : (req.query.orgId as string);
-    if (!orgId) throw new BadRequestError('Organization ID is required');
-
-    const result = await incidentService.getIncidentMetrics(orgId);
+    const orgId = req.user ? req.user.org : (req.query.orgId as string | undefined);
+    const result = await incidentService.getIncidentMetrics(orgId || undefined);
 
     res.json({
       success: true,
       data: result,
       requestId: req.requestId,
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function verifyOfficial(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const actor = req.user!;
+    const { Incident } = await import('./incident.model.js');
+    const { Department } = await import('../organizations/department.model.js');
+    const { recordChainedIncidentEvent } = await import('./incidentEvent.model.js');
+    const { recordAuditLog } = await import('../security/audit.service.js');
+    const { mapAiCategoryToCanonical, INCIDENT_STATUSES } = await import('@civicpulse/shared');
+    const { Types } = await import('mongoose');
+
+    const query: Record<string, any> = { _id: req.params.id };
+    if (actor.role !== 'system_admin') query.organizationId = actor.org;
+
+    const incident = await Incident.findOne(query);
+    if (!incident) {
+      res.status(404).json({ success: false, error: { code: 'INCIDENT_NOT_FOUND', message: 'Incident not found' } });
+      return;
+    }
+
+    const previousState = {
+      category: incident.category,
+      priority: incident.priority,
+      departmentId: incident.departmentId,
+      status: incident.status,
+    };
+
+    const { category, priority, departmentId, status, notes } = req.body;
+    if (category) incident.category = mapAiCategoryToCanonical(category);
+    if (priority && ['low', 'medium', 'high', 'critical'].includes(priority)) {
+      incident.priority = priority;
+    }
+    if (departmentId && Types.ObjectId.isValid(departmentId)) {
+      const dept = await Department.findOne({ _id: departmentId, organizationId: incident.organizationId }).lean();
+      if (!dept) {
+        throw new BadRequestError('Target department does not belong to this tenant');
+      }
+      incident.departmentId = new Types.ObjectId(departmentId);
+    }
+    if (status === 'verified' || status === 'triaged' || status === 'rejected') {
+      incident.status = status;
+    } else if (incident.status === INCIDENT_STATUSES.REPORTED) {
+      incident.status = INCIDENT_STATUSES.VERIFIED;
+    }
+
+    incident.timeline.push({
+      action: 'OFFICIALLY_VERIFIED',
+      performedBy: new Types.ObjectId(actor.sub),
+      timestamp: new Date(),
+      details: { previousState, notes, category: incident.category, priority: incident.priority },
+    });
+    await incident.save();
+
+    await Promise.allSettled([
+      recordChainedIncidentEvent({
+        incidentId: incident._id,
+        organizationId: incident.organizationId,
+        actorId: new Types.ObjectId(actor.sub),
+        action: 'OFFICIALLY_VERIFIED',
+        eventType: 'OFFICIALLY_VERIFIED',
+        fromStatus: previousState.status,
+        toStatus: incident.status,
+        notes: notes || 'Report verified and classified by department official',
+      }),
+      recordAuditLog({
+        organizationId: incident.organizationId,
+        userId: actor.sub,
+        actorRole: actor.role,
+        action: 'REPORT_VERIFIED_OR_CORRECTED',
+        resource: 'incident',
+        resourceId: incident._id.toString(),
+        before: previousState,
+        after: { category: incident.category, priority: incident.priority, departmentId: incident.departmentId, status: incident.status },
+        reason: notes,
+        ip: req.ip,
+        requestId: req.requestId,
+      }),
+    ]);
+
+    res.json({ success: true, data: incident, requestId: req.requestId });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reopenReport(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const actor = req.user!;
+    const { Incident } = await import('./incident.model.js');
+    const { recordChainedIncidentEvent } = await import('./incidentEvent.model.js');
+    const { recordAuditLog } = await import('../security/audit.service.js');
+    const { INCIDENT_STATUSES } = await import('@civicpulse/shared');
+    const { Types } = await import('mongoose');
+
+    const incident = await Incident.findById(req.params.id);
+    if (!incident) {
+      res.status(404).json({ success: false, error: { code: 'INCIDENT_NOT_FOUND', message: 'Incident not found' } });
+      return;
+    }
+
+    const reason = (req.body?.reason || req.body?.notes || 'Citizen requested reopening / review').trim();
+    const prevStatus = incident.status;
+    incident.status = INCIDENT_STATUSES.REOPENED;
+    incident.timeline.push({
+      action: 'REPORT_REOPENED',
+      performedBy: new Types.ObjectId(actor.sub),
+      timestamp: new Date(),
+      details: { reason },
+    });
+    await incident.save();
+
+    await Promise.allSettled([
+      recordChainedIncidentEvent({
+        incidentId: incident._id,
+        organizationId: incident.organizationId,
+        actorId: new Types.ObjectId(actor.sub),
+        action: 'REOPENED',
+        eventType: 'REOPENED',
+        fromStatus: prevStatus,
+        toStatus: INCIDENT_STATUSES.REOPENED,
+        notes: reason,
+        reason,
+      }),
+      recordAuditLog({
+        organizationId: incident.organizationId,
+        userId: actor.sub,
+        actorRole: actor.role,
+        action: 'REPORT_REOPENED',
+        resource: 'incident',
+        resourceId: incident._id.toString(),
+        before: { status: prevStatus },
+        after: { status: INCIDENT_STATUSES.REOPENED },
+        reason,
+      }),
+    ]);
+
+    res.json({ success: true, data: incident, requestId: req.requestId });
   } catch (err) {
     next(err);
   }

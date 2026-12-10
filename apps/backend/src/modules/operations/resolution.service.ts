@@ -6,32 +6,21 @@
 
 import { Types } from 'mongoose';
 import crypto from 'crypto';
-import { Resend } from 'resend';
 import { Incident } from '../incidents/incident.model.js';
 import { WorkSession } from './workSession.model.js';
+import { Assignment } from './assignment.model.js';
+import { WorkerAvailability } from './workerAvailability.model.js';
 import { ResolutionDocument, type IResolutionDocument } from '../reports/resolutionDocument.model.js';
 import { generateResolutionPdf } from '../reports/pdfGenerator.service.js';
 import { recordChainedIncidentEvent } from '../incidents/incidentEvent.model.js';
 import { Notification } from '../notifications/notification.model.js';
-import { DispatchRecord } from '../reports/dispatch.model.js';
 import { User } from '../users/user.model.js';
 import { Department } from '../organizations/department.model.js';
-import { env } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 import { emitToOrg } from '../../socket/socketServer.js';
 import { SOCKET_EVENTS, INCIDENT_CATEGORY_LABELS } from '@civicpulse/shared';
-import { BadRequestError, NotFoundError, ForbiddenError } from '../../utils/errors.js';
-import { emitInngestEvent } from '../../inngest/index.js';
+import { BadRequestError, NotFoundError, ForbiddenError, StateConflictError } from '../../utils/errors.js';
 import { dispatchIncidentLifecycleNotification } from '../notifications/emailNotification.service.js';
-
-let resendClient: Resend | null = null;
-function getResendClient(): Resend | null {
-  if (resendClient) return resendClient;
-  if (env.RESEND_API_KEY && env.RESEND_API_KEY.startsWith('re_')) {
-    resendClient = new Resend(env.RESEND_API_KEY);
-  }
-  return resendClient;
-}
 
 /**
  * Department Officer, Manager, or Admin approves completed work.
@@ -42,13 +31,15 @@ export async function approveResolution(params: {
   verifierIdStr: string;
   verifierRole: string;
   reviewNotes?: string;
+  assignmentIdStr?: string;
+  workSessionIdStr?: string;
 }): Promise<{
   resolutionDocument: IResolutionDocument;
   incident: any;
   pdfBuffer: Buffer;
   emailDispatched: boolean;
 }> {
-  const { incidentIdStr, verifierIdStr, verifierRole, reviewNotes } = params;
+  const { incidentIdStr, verifierIdStr, verifierRole, reviewNotes, assignmentIdStr, workSessionIdStr } = params;
 
   const incidentQuery = Types.ObjectId.isValid(incidentIdStr)
     ? { _id: new Types.ObjectId(incidentIdStr) }
@@ -62,13 +53,25 @@ export async function approveResolution(params: {
     throw new NotFoundError('Incident');
   }
 
-  // Find associated WorkSession
-  const workSession = await WorkSession.findOne({
-    incidentId: incident._id,
-  }).sort({ createdAt: -1 });
+  // Find associated WorkSession (prefer explicit assignment worker's latest session)
+  const linkedAssignmentPreview = assignmentIdStr && Types.ObjectId.isValid(assignmentIdStr)
+    ? await Assignment.findById(assignmentIdStr).lean()
+    : await Assignment.findOne({ incidentId: incident._id }).sort({ createdAt: -1 }).lean();
+
+  const workSession = workSessionIdStr && Types.ObjectId.isValid(workSessionIdStr)
+    ? await WorkSession.findById(workSessionIdStr)
+    : await WorkSession.findOne({
+        incidentId: incident._id,
+        ...(linkedAssignmentPreview?.assignedTo ? { workerId: linkedAssignmentPreview.assignedTo } : {}),
+      }).sort({ createdAt: -1 });
 
   if (!workSession) {
     throw new BadRequestError('Cannot approve resolution: No work session was found for this incident.');
+  }
+  if (workSession.sessionStatus !== 'completed') {
+    throw new StateConflictError(
+      `Cannot approve resolution until field work completion is submitted (session is currently '${workSession.sessionStatus}').`,
+    );
   }
 
   // Separation of duties: Worker cannot approve their own work
@@ -81,6 +84,12 @@ export async function approveResolution(params: {
   const verifier = await User.findById(verifierIdStr);
   if (!verifier) {
     throw new NotFoundError('Verifier User');
+  }
+  if (
+    verifierRole !== 'system_admin' &&
+    String(verifier.organizationId) !== String(incident.organizationId)
+  ) {
+    throw new ForbiddenError('Cannot approve completion across tenant boundaries.');
   }
 
   const worker = await User.findById(workSession.workerId);
@@ -142,6 +151,12 @@ export async function approveResolution(params: {
   // Calculate strict SHA-256 digest of the actual generated PDF
   const finalContentHash = crypto.createHash('sha256').update(pdfBuffer).digest('hex');
 
+  // Mark previous ResolutionDocument versions as superseded before creating new approved version
+  await ResolutionDocument.updateMany(
+    { incidentId: incident._id, status: 'approved' },
+    { $set: { status: 'superseded' } },
+  );
+
   // Persist ResolutionDocument
   const resolutionDocument = await ResolutionDocument.create({
     resolutionId,
@@ -163,11 +178,49 @@ export async function approveResolution(params: {
     totalDurationSeconds: workSession.elapsedSeconds,
     activeDurationSeconds: workSession.activeWorkSeconds,
     completionSummary: workSession.completionSummary || 'Repairs completed and inspected.',
+    workPerformed: workSession.completionSummary || 'Repairs completed and inspected.',
+    materialsUsed: workSession.materialsUsed ? [workSession.materialsUsed] : [],
     inspectionNotes: workSession.inspectionNotes,
     resolutionCategory: workSession.resolutionCategory || incident.category,
+    reviewStatus: 'APPROVED',
+    reviewRemarks: reviewNotes,
+    reviewedAt: now,
     status: 'approved',
     generatedAt: now,
   });
+
+  // Update linked Assignment and decrement WorkerAvailability load atomically
+  const linkedAssignment =
+    assignmentIdStr && Types.ObjectId.isValid(assignmentIdStr)
+      ? await Assignment.findById(assignmentIdStr)
+      : await Assignment.findOne({
+          incidentId: incident._id,
+          jobStatus: { $in: ['COMPLETION_SUBMITTED', 'IN_PROGRESS', 'PAUSED', 'ACCEPTED', 'ASSIGNED', 'REWORK_REQUIRED'] },
+        }).sort({ createdAt: -1 });
+
+  if (linkedAssignment) {
+    linkedAssignment.jobStatus = 'APPROVED';
+    linkedAssignment.status = 'completed';
+    linkedAssignment.completedAt = now;
+    if (linkedAssignment.completionSubmission) {
+      linkedAssignment.completionSubmission.reviewStatus = 'APPROVED';
+      linkedAssignment.completionSubmission.reviewerId = verifier._id;
+      linkedAssignment.completionSubmission.reviewRemarks = reviewNotes;
+      linkedAssignment.completionSubmission.reviewedAt = now;
+    }
+    linkedAssignment.timeline.push({
+      status: 'completed',
+      timestamp: now,
+      performedBy: verifier._id,
+      notes: reviewNotes || 'Completion approved by manager',
+    });
+    await linkedAssignment.save();
+
+    await WorkerAvailability.updateOne(
+      { userId: linkedAssignment.assignedTo, organizationId: incident.organizationId, activeWorkOrderCount: { $gt: 0 } },
+      { $inc: { activeWorkOrderCount: -1 }, $set: { status: 'available' } },
+    ).catch(() => undefined);
+  }
 
   // Transition Incident to RESOLVED
   const previousStatus = incident.status;
@@ -240,106 +293,24 @@ export async function approveResolution(params: {
     });
   }
 
-  // 3. Dispatch Resolution Email via Resend with attached PDF
-  let emailDispatched = false;
-  try {
-    const resend = getResendClient();
-    const recipientEmail =
-      (incident.reportedBy as any)?.email ||
-      env.MUNICIPAL_RECEIVER_EMAIL ||
-      'akileshanand302006@gmail.com';
-
-    if (resend) {
-      const idempotencyKey = `res-email-${resolutionId}-${Date.now()}`;
-      const emailHtml = `
-        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #0B1321; color: #F8FAFC; padding: 24px; border-radius: 8px;">
-          <h2 style="color: #10B981; margin-top: 0;">✓ CIVIORA RESOLUTION DOSSIER</h2>
-          <p style="font-size: 15px; color: #E2E8F0;">
-            The civic hazard reported under reference <strong>#${incident.incidentNumber}</strong> has been officially inspected, resolved, and verified by municipal authorities.
-          </p>
-          <div style="background-color: #10213A; padding: 16px; border-radius: 6px; margin: 16px 0; border-left: 4px solid #10B981;">
-            <p style="margin: 4px 0;"><strong>Category:</strong> ${categoryLabel}</p>
-            <p style="margin: 4px 0;"><strong>Location:</strong> ${incident.location.address}</p>
-            <p style="margin: 4px 0;"><strong>Verified By:</strong> ${verifierName} (${verifierRole})</p>
-            <p style="margin: 4px 0;"><strong>Active Work Duration:</strong> ${Math.round(workSession.activeWorkSeconds / 60)} minutes</p>
-            <p style="margin: 4px 0;"><strong>Summary:</strong> ${workSession.completionSummary || 'Repairs completed to standard'}</p>
-          </div>
-          <p style="font-size: 13px; color: #94A3B8;">
-            An official, tamper-evident PDF dossier (<em>${filename}</em>) has been attached to this email. You may also view and track the real-time resilience twin at <a href="${env.FRONTEND_URL}" style="color: #64D2FF;">Civiora Municipal Portal</a>.
-          </p>
-          <p style="font-size: 11px; color: #64748B; margin-top: 24px;">
-            Document Integrity SHA-256: <code>${finalContentHash}</code>
-          </p>
-        </div>
-      `;
-
-      const sendResponse = await resend.emails.send({
-        from: `Civiora Municipal Command <${env.RESEND_FROM_EMAIL || 'onboarding@resend.dev'}>`,
-        to: [recipientEmail],
-        subject: `[RESOLVED] Civic Hazard Dossier #${incident.incidentNumber}: ${incident.title}`,
-        html: emailHtml,
-        attachments: [
-          {
-            filename,
-            content: pdfBuffer,
-          },
-        ],
-        headers: {
-          'Idempotency-Key': idempotencyKey,
-        },
-      });
-
-      if (sendResponse.data?.id) {
-        emailDispatched = true;
-        await DispatchRecord.create({
-          incidentId: incident._id,
-          incidentNumber: incident.incidentNumber,
-          recipientEmail,
-          reporterName: verifierName,
-          reporterEmail: recipientEmail,
-          additionalMessage: `Resolution approved by ${verifierName}`,
-          idempotencyKey,
-          status: 'sent',
-          provider: 'resend',
-          providerMessageId: sendResponse.data.id,
-          pdfSizeBytes: pdfBuffer.length,
-          dispatchedAt: now,
-          completedAt: now,
-        });
-
-        logger.info(
-          { incidentNumber: incident.incidentNumber, messageId: sendResponse.data.id },
-          'Resolution email and PDF attached successfully dispatched via Resend'
-        );
-      }
-    }
-  } catch (emailErr: any) {
-    logger.warn({ err: emailErr.message }, 'Resolution email delivery encountered warning, incident remains resolved');
-  }
-
+  // 3. Single idempotent email & role broadcast (eliminating duplicate emails)
   emitToOrg(String(incident.organizationId), SOCKET_EVENTS.INCIDENT_UPDATED, incident.toJSON());
 
-  // Trigger automated multi-role resolution notifications with PDF attachment
-  dispatchIncidentLifecycleNotification({
+  const emailDispatched = await dispatchIncidentLifecycleNotification({
     incident,
+    job: linkedAssignment,
     eventType: 'RESOLUTION_APPROVED',
     pdfBuffer,
     pdfFilename: filename,
     notes: workSession.completionSummary || reviewNotes,
     actorName: verifierName,
-  }).catch((emailErr) => {
-    logger.warn({ err: emailErr.message }, '[approveResolution] Multi-role resolution email dispatch notice');
-  });
-
-  // Trigger Inngest role-based workflow orchestration
-  emitInngestEvent('incident/resolved', {
-    incidentId: incident._id.toString(),
-    incidentNumber: incident.incidentNumber,
-    verifierName,
-    verifierNotes: reviewNotes || 'Repairs completed and approved to municipal standard',
-    resolutionId: resolutionDocument.resolutionId,
-    version: resolutionDocument.version,
-  });
+    cycleKey: `res_v${version}`,
+  })
+    .then((r) => r.dispatched > 0 || r.queued > 0)
+    .catch((emailErr) => {
+      logger.warn({ err: emailErr.message }, '[approveResolution] Multi-role resolution email dispatch notice');
+      return false;
+    });
 
   return {
     resolutionDocument,
@@ -356,8 +327,9 @@ export async function rejectResolution(params: {
   incidentIdStr: string;
   verifierIdStr: string;
   reason: string;
+  assignmentIdStr?: string;
 }): Promise<any> {
-  const { incidentIdStr, verifierIdStr, reason } = params;
+  const { incidentIdStr, verifierIdStr, reason, assignmentIdStr } = params;
 
   if (!reason || reason.trim().length === 0) {
     throw new BadRequestError('A specific reason is required to reject or request evidence');
@@ -382,10 +354,26 @@ export async function rejectResolution(params: {
   });
   await incident.save();
 
-  // Re-activate WorkSession
-  const workSession = await WorkSession.findOne({ incidentId: incident._id }).sort({ createdAt: -1 });
+  // Transition explicit Assignment (or latest) to REWORK_REQUIRED while preserving completion history
+  const linkedAssignment =
+    assignmentIdStr && Types.ObjectId.isValid(assignmentIdStr)
+      ? await Assignment.findById(assignmentIdStr)
+      : await Assignment.findOne({ incidentId: incident._id }).sort({ createdAt: -1 });
+
+  // Re-open WorkSession in paused state (so review wait time does not inflate active work seconds)
+  const workSession = await WorkSession.findOne({
+    incidentId: incident._id,
+    ...(linkedAssignment?.assignedTo ? { workerId: linkedAssignment.assignedTo } : {}),
+  }).sort({ createdAt: -1 });
+  const now = new Date();
   if (workSession) {
-    workSession.sessionStatus = 'active';
+    workSession.sessionStatus = 'paused';
+    workSession.pausedAt = now;
+    workSession.completedAt = undefined;
+    workSession.pauseHistory.push({
+      pausedAt: now,
+      reason: `Rework requested by verifier: ${reason}`,
+    });
     await workSession.save();
 
     // Notify field worker
@@ -394,9 +382,51 @@ export async function rejectResolution(params: {
       organizationId: incident.organizationId,
       type: 'RESOLUTION_REWORK_REQUESTED',
       title: 'Action Required: Rework Requested',
-      message: `Your resolution for #${incident.incidentNumber} requires revision. Officer feedback: ${reason}`,
+      message: `Your resolution for #${incident.incidentNumber} requires revision. Feedback: ${reason}`,
       data: { incidentId: incident._id, incidentNumber: incident.incidentNumber },
     });
+  }
+
+  if (linkedAssignment) {
+    // Archive snapshot into reworkHistory so original evidence is never lost
+    if (linkedAssignment.completionSubmission?.workSummary) {
+      if (!Array.isArray(linkedAssignment.reworkHistory)) {
+        linkedAssignment.reworkHistory = [];
+      }
+      linkedAssignment.reworkHistory.push({
+        workSummary: linkedAssignment.completionSubmission.workSummary,
+        workPerformed: linkedAssignment.completionSubmission.workPerformed,
+        materialsUsed: linkedAssignment.completionSubmission.materialsUsed,
+        beforePhotos: linkedAssignment.completionSubmission.beforePhotos,
+        afterPhotos: linkedAssignment.completionSubmission.afterPhotos,
+        evidenceIds: linkedAssignment.completionSubmission.evidenceIds,
+        remarks: linkedAssignment.completionSubmission.remarks,
+        submittedAt: linkedAssignment.completionSubmission.submittedAt || now,
+        submittedBy: linkedAssignment.completionSubmission.submittedBy || linkedAssignment.assignedTo,
+        reviewerId: new Types.ObjectId(verifierIdStr),
+        reworkReason: reason,
+        correctiveActions: reason,
+        reviewedAt: now,
+      });
+    }
+
+    linkedAssignment.jobStatus = 'REWORK_REQUIRED';
+    linkedAssignment.status = 'rejected';
+    linkedAssignment.reworkInstructions = reason;
+    linkedAssignment.reworkCount = (linkedAssignment.reworkCount || 0) + 1;
+    if (linkedAssignment.completionSubmission) {
+      linkedAssignment.completionSubmission.reviewStatus = 'REJECTED';
+      linkedAssignment.completionSubmission.reviewerId = new Types.ObjectId(verifierIdStr);
+      linkedAssignment.completionSubmission.reviewRemarks = reason;
+      linkedAssignment.completionSubmission.reviewedAt = now;
+    }
+    linkedAssignment.timeline.push({
+      status: 'rejected',
+      timestamp: now,
+      performedBy: new Types.ObjectId(verifierIdStr),
+      notes: `Rework requested: ${reason}`,
+    });
+    await linkedAssignment.save();
   }
 
   await recordChainedIncidentEvent({

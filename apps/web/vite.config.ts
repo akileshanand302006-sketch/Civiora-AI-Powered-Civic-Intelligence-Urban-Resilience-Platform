@@ -26,12 +26,26 @@ function isPortActive(port: number, host = '127.0.0.1'): Promise<boolean> {
 
 function autoBackendPlugin(): Plugin {
   let backendProc: ChildProcess | null = null;
+  let aiProc: ChildProcess | null = null;
   return {
     name: 'auto-backend-server',
     async configureServer() {
       // Skip if vitest or if root orchestrator is already running backend
       if (process.env.VITEST || process.env.CIVIORA_ROOT_ORCHESTRATED) {
         return;
+      }
+
+      // Check if AI Service is already running on port 8000
+      const aiActive = await isPortActive(8000);
+      if (!aiActive) {
+        const repoRoot = path.resolve(__dirname, '../..');
+        aiProc = spawn('node', ['scripts/startAiService.js'], {
+          cwd: repoRoot,
+          stdio: 'inherit',
+        });
+        aiProc.on('error', (err) => {
+          console.warn('⚠️ [Civiora] Auto-AI process note:', err.message);
+        });
       }
 
       // Check if backend is already running on port 4000
@@ -60,6 +74,10 @@ function autoBackendPlugin(): Plugin {
         if (backendProc) {
           backendProc.kill();
           backendProc = null;
+        }
+        if (aiProc) {
+          aiProc.kill();
+          aiProc = null;
         }
       };
 

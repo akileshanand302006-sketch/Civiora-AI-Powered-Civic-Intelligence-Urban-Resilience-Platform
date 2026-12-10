@@ -5,6 +5,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GlassSurface } from './GlassSurface';
+import { useThemeStore } from '../../stores/themeStore';
 
 export interface CommandItem {
   id: string;
@@ -20,6 +21,7 @@ export const GlassCommandBar: React.FC = () => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
+  const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
   const commands: CommandItem[] = [
     {
@@ -68,11 +70,7 @@ export const GlassCommandBar: React.FC = () => {
       category: 'Preferences',
       icon: 'moon-stars',
       shortcut: 'T',
-      action: () => {
-        const current = document.documentElement.getAttribute('data-theme') || 'dark';
-        const next = current === 'dark' ? 'light' : 'dark';
-        document.documentElement.setAttribute('data-theme', next);
-      },
+      action: () => toggleTheme(),
     },
   ];
 
@@ -87,14 +85,27 @@ export const GlassCommandBar: React.FC = () => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
         setIsOpen((prev) => !prev);
-      } else if (e.key === 'Escape' && isOpen) {
+      } else if (!isOpen) {
+        return;
+      } else if (e.key === 'Escape') {
         setIsOpen(false);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex((idx) => (filtered.length > 0 ? (idx + 1) % filtered.length : 0));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex((idx) => (filtered.length > 0 ? (idx - 1 + filtered.length) % filtered.length : 0));
+      } else if (e.key === 'Enter' && filtered[selectedIndex]) {
+        e.preventDefault();
+        filtered[selectedIndex]!.action();
+        setIsOpen(false);
+        setQuery('');
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+  }, [isOpen, filtered, selectedIndex]);
 
   const handleSelect = (cmd: CommandItem) => {
     cmd.action();

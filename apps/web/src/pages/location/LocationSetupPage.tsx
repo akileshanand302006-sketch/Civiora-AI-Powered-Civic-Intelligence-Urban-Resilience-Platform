@@ -9,6 +9,7 @@ import { useLocationStore, type CivicLocation, DEFAULT_CIVIC_LOCATION } from '..
 import { getCurrentBrowserPosition, reverseGeocode } from '../../services/googleMapsService';
 import { GoogleMapView } from '../../components/map/GoogleMapView';
 import { GlassSurface, GlassButton, GlassCard } from '../../design-system/components';
+import { AnimatedContent, FadeContent } from '../../components/reactbits';
 import { api } from '../../services/api';
 
 export const LocationSetupPage: React.FC = () => {
@@ -85,16 +86,19 @@ export const LocationSetupPage: React.FC = () => {
         );
       }
 
-      // Persist to backend if authenticated
+      // Persist to backend if authenticated using canonical GeoJSON [longitude, latitude]
       await api
-        .put('/users/me/locations/active', {
+        .post('/locations/active', {
           location: {
-            latitude: previewLocation.latitude,
-            longitude: previewLocation.longitude,
+            coordinates: [previewLocation.longitude, previewLocation.latitude],
             formattedAddress: previewLocation.formattedAddress,
             city: previewLocation.city,
             state: previewLocation.state,
+            district: previewLocation.district,
+            districtId: previewLocation.districtId,
             country: previewLocation.country,
+            source: previewLocation.source,
+            accuracy: previewLocation.accuracy,
           },
         })
         .catch(() => {});
@@ -109,19 +113,19 @@ export const LocationSetupPage: React.FC = () => {
   return (
     <div className="container-fluid px-3 px-lg-5 py-4 min-vh-100">
       {/* ── Title & Civic Guidance Header ───────────────────── */}
-      <div className="text-center mb-4">
+      <FadeContent effect="focus" duration={0.55} trigger="mount" className="text-center mb-4">
         <div
           className="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill mb-2"
           style={{
-            background: 'rgba(82, 127, 199, 0.15)',
-            border: '1px solid rgba(159, 201, 255, 0.3)',
+            background: 'rgba(23, 70, 162, 0.34)',
+            border: '1px solid rgba(125, 178, 255, 0.42)',
           }}
         >
           <span
-            style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#9FC9FF' }}
+            style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#7DB2FF' }}
             className="animate-pulse-cyan"
           />
-          <span className="small fw-semibold" style={{ color: '#9FC9FF', letterSpacing: '0.08em' }}>
+          <span className="small fw-semibold" style={{ color: '#E6F0FF', letterSpacing: '0.08em' }}>
             GEOSPATIAL ANCHOR SETUP
           </span>
         </div>
@@ -131,7 +135,7 @@ export const LocationSetupPage: React.FC = () => {
         <p className="text-secondary small mx-auto" style={{ maxWidth: '580px', fontSize: '0.95rem' }}>
           Select the exact civic jurisdiction you want to monitor, report hazards in, and explore through the 3D Digital Twin.
         </p>
-      </div>
+      </FadeContent>
 
       <div className="row g-4 align-items-start">
         {/* ── LEFT: REAL GOOGLE MAP VIEWPORT ──────────────────── */}
@@ -151,6 +155,8 @@ export const LocationSetupPage: React.FC = () => {
               initialLat={previewLocation.latitude}
               initialLng={previewLocation.longitude}
               initialZoom={15}
+              accuracyMeters={previewLocation.accuracy}
+              markerSource={previewLocation.source}
               onLocationSelect={(loc) => setPreviewLocation(loc)}
               showSearchBar={true}
             />
@@ -218,27 +224,45 @@ export const LocationSetupPage: React.FC = () => {
                   {gpsError}
                 </span>
               </div>
-              <button
+              <GlassButton
                 type="button"
                 onClick={handleUseCurrentGps}
-                className="btn btn-sm btn-outline-danger rounded-pill px-3 py-1"
+                variant="danger"
+                size="xs"
                 style={{ fontSize: '0.75rem' }}
               >
                 Retry GPS
-              </button>
+              </GlassButton>
             </div>
           )}
         </div>
 
         {/* ── RIGHT: SELECTED LOCATION PREVIEW & CONFIRMATION ── */}
         <div className="col-12 col-xl-4">
+          <AnimatedContent distance={22} duration={0.5} trigger="mount">
           <GlassCard tier="ultra" depth="3d" glow className="p-4">
             <div className="d-flex justify-content-between align-items-center mb-3">
               <span className="small text-secondary font-monospace fw-bold">
                 CANONICAL GEOLOCATION PREVIEW
               </span>
-              <span className="badge bg-success bg-opacity-25 text-success small px-2 py-1">
-                VERIFIED GPS
+              <span
+                className={`badge small px-2 py-1 ${
+                  previewLocation.source === 'CURRENT_GPS' && previewLocation.accuracyConfidence === 'high'
+                    ? 'bg-success bg-opacity-25 text-success'
+                    : previewLocation.source === 'CURRENT_GPS'
+                      ? 'bg-warning bg-opacity-25 text-warning'
+                      : 'bg-info bg-opacity-25 text-info'
+                }`}
+              >
+                {previewLocation.source === 'CURRENT_GPS'
+                  ? previewLocation.accuracyConfidence === 'high'
+                    ? 'HIGH-ACCURACY DEVICE FIX'
+                    : 'APPROXIMATE DEVICE FIX'
+                  : previewLocation.source === 'MAP_SELECTION'
+                    ? 'MANUAL MAP PIN'
+                    : previewLocation.source === 'PLACE_SEARCH'
+                      ? 'PLACE SEARCH'
+                      : 'REFERENCE HUB'}
               </span>
             </div>
 
@@ -248,14 +272,14 @@ export const LocationSetupPage: React.FC = () => {
                   width: '46px',
                   height: '46px',
                   borderRadius: '14px',
-                  background: 'rgba(10, 132, 255, 0.2)',
-                  color: '#64D2FF',
+                  background: 'rgba(59, 130, 246, 0.24)',
+                  color: '#7DB2FF',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   fontSize: '1.4rem',
                   flexShrink: 0,
-                  boxShadow: '0 0 16px rgba(10, 132, 255, 0.4)',
+                  boxShadow: '0 0 16px rgba(59, 130, 246, 0.4)',
                 }}
               >
                 <i className="bi bi-geo-alt-fill" />
@@ -299,7 +323,19 @@ export const LocationSetupPage: React.FC = () => {
                   <span className="text-secondary d-block" style={{ fontSize: '0.7rem' }}>
                     EST. ACCURACY:
                   </span>
-                  <span className="text-success fw-bold">~{previewLocation.accuracy || 12} meters</span>
+                  <span
+                    className={`fw-bold ${
+                      previewLocation.accuracy && previewLocation.accuracy <= 25
+                        ? 'text-success'
+                        : previewLocation.accuracy
+                          ? 'text-warning'
+                          : 'text-secondary'
+                    }`}
+                  >
+                    {typeof previewLocation.accuracy === 'number' && previewLocation.accuracy > 0
+                      ? `±${Math.round(previewLocation.accuracy)} meters`
+                      : 'Manual / Reference'}
+                  </span>
                 </div>
                 <div className="col-6">
                   <span className="text-secondary d-block" style={{ fontSize: '0.7rem' }}>
@@ -356,6 +392,7 @@ export const LocationSetupPage: React.FC = () => {
               Confirm Location & Enter Civiora Console
             </GlassButton>
           </GlassCard>
+          </AnimatedContent>
         </div>
       </div>
     </div>

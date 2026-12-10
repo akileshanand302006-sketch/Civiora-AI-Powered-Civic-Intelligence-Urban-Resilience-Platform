@@ -16,7 +16,6 @@ import { GlassSurface } from '../../design-system/components';
 import { toast } from '../../stores/toastStore';
 import {
   TAMIL_NADU_DISTRICTS,
-  TAMIL_NADU_STATE_BOUNDS,
   TAMIL_NADU_CENTER,
   TAMIL_NADU_DEFAULT_ZOOM,
   resolveTamilNaduDistrict,
@@ -31,6 +30,8 @@ export interface GoogleMapViewProps {
   initialLat?: number;
   initialLng?: number;
   initialZoom?: number;
+  accuracyMeters?: number;
+  markerSource?: CivicLocation['source'] | 'IP_FALLBACK';
   selectedDistrictId?: string;
   onLocationSelect?: (location: CivicLocation) => void;
   onBoundsChange?: (bounds: ViewportBounds) => void;
@@ -118,6 +119,8 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
   initialLat = 11.0289,
   initialLng = 77.0279,
   initialZoom = 13,
+  accuracyMeters,
+  markerSource = 'MAP_SELECTION',
   selectedDistrictId,
   onLocationSelect,
   onBoundsChange,
@@ -137,7 +140,22 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
   const accuracyCircleRef = useRef<google.maps.Circle | null>(null);
   const incidentMarkersRef = useRef<google.maps.Marker[]>([]);
   const boundsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onLocationSelectRef = useRef(onLocationSelect);
+  const onBoundsChangeRef = useRef(onBoundsChange);
+  const onIncidentSelectRef = useRef(onIncidentSelect);
+  const lastLocationDistrictRef = useRef<string | undefined>(undefined);
 
+  useEffect(() => {
+    onLocationSelectRef.current = onLocationSelect;
+  }, [onLocationSelect]);
+
+  useEffect(() => {
+    onBoundsChangeRef.current = onBoundsChange;
+  }, [onBoundsChange]);
+
+  useEffect(() => {
+    onIncidentSelectRef.current = onIncidentSelect;
+  }, [onIncidentSelect]);
 
   const [mapTheme, setMapTheme] = useState<'crisp_dark' | 'standard_light' | 'satellite'>(
     'crisp_dark'
@@ -147,43 +165,101 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
   const [isSearching, setIsSearching] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
-  const [accuracyConfidence, setAccuracyConfidence] = useState<string>('high');
+  const [accuracyConfidence, setAccuracyConfidence] = useState<string>(
+    accuracyMeters && accuracyMeters <= 25 ? 'high' : accuracyMeters && accuracyMeters <= 50 ? 'approximate' : 'unavailable'
+  );
+  const [reportedAccuracyMeters, setReportedAccuracyMeters] = useState<number | undefined>(accuracyMeters);
+  const [activeMarkerSource, setActiveMarkerSource] = useState<string>(markerSource);
   const [currentCoords, setCurrentCoords] = useState<{ lat: number; lng: number }>({
     lat: initialLat,
     lng: initialLng,
   });
   const [resolvedDistrictName, setResolvedDistrictName] = useState<string>('Tamil Nadu');
 
-  // Handle location update and reverse geocoding
+  const applyMarkerAppearance = useCallback((source: string, accMeters?: number) => {
+    const g = typeof window !== 'undefined' ? (window as any).google : null;
+    if (mainMarkerRef.current && g?.maps) {
+      const fillColor =
+        source === 'CURRENT_GPS'
+          ? '#21D98B'
+          : source === 'IP_FALLBACK'
+            ? '#FFB547'
+            : source === 'MAP_SELECTION'
+              ? '#8057FF'
+              : '#0A84FF';
+      mainMarkerRef.current.setIcon({
+        path: g.maps.SymbolPath.CIRCLE,
+        scale: source === 'IP_FALLBACK' ? 11 : 9,
+        fillColor,
+        fillOpacity: 1,
+        strokeColor: '#FFFFFF',
+        strokeWeight: 3,
+      });
+    }
+    if (accuracyCircleRef.current) {
+      const hasValidAcc = typeof accMeters === 'number' && Number.isFinite(accMeters) && accMeters > 0;
+      accuracyCircleRef.current.setVisible(hasValidAcc);
+      if (hasValidAcc) {
+        accuracyCircleRef.current.setRadius(accMeters);
+        const ringColor = source === 'IP_FALLBACK' ? '#FFB547' : '#64D2FF';
+        accuracyCircleRef.current.setOptions({
+          strokeColor: ringColor,
+          fillColor: source === 'IP_FALLBACK' ? '#FFB547' : '#0A84FF',
+        });
+      }
+    }
+  }, []);
+
+  // Handle location update and reverse geocoding without overwriting exact coords or measured accuracy
   const handleCoordUpdate = useCallback(
-    async (lat: number, lng: number, accuracyMeters = 15, source: CivicLocation['source'] = 'MAP_SELECTION') => {
+    async (
+      lat: number,
+      lng: number,
+      accMeters?: number,
+      source: CivicLocation['source'] = 'MAP_SELECTION'
+    ) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       setCurrentCoords({ lat, lng });
+      setReportedAccuracyMeters(accMeters);
+      setActiveMarkerSource(source);
 
       if (mainMarkerRef.current) {
         mainMarkerRef.current.setPosition({ lat, lng });
       }
       if (accuracyCircleRef.current) {
         accuracyCircleRef.current.setCenter({ lat, lng });
-        accuracyCircleRef.current.setRadius(accuracyMeters);
       }
+      applyMarkerAppearance(source, accMeters);
 
       try {
-        const loc = await reverseGeocode(lat, lng);
-        loc.accuracy = accuracyMeters;
+        const loc = await reverseGeocode(lat, lng, {
+          preserveAccuracy: accMeters,
+          preserveSource: source,
+          preserveAccuracyConfidence:
+            typeof accMeters === 'number' && accMeters > 0
+              ? accMeters <= 25
+                ? 'high'
+                : accMeters <= 50
+                  ? 'approximate'
+                  : 'low'
+              : 'unavailable',
+        });
+        loc.latitude = lat;
+        loc.longitude = lng;
+        loc.accuracy = accMeters;
         loc.source = source;
-        setResolvedDistrictName(loc.district || 'Tamil Nadu');
-        if (loc.accuracyConfidence) {
-          setAccuracyConfidence(loc.accuracyConfidence);
-        }
-        onLocationSelect?.(loc);
+        lastLocationDistrictRef.current = loc.districtId;
+        setResolvedDistrictName(loc.district || loc.city || 'Location');
+        setAccuracyConfidence(loc.accuracyConfidence || 'unavailable');
+        onLocationSelectRef.current?.(loc);
       } catch (err) {
         console.warn('[Civiora] Reverse geocoding notice:', err);
       }
     },
-    [onLocationSelect]
+    [applyMarkerAppearance]
   );
 
-  // Initialize Google Maps instance ONCE
+  // Initialize Google Maps instance ONCE per mount
   useEffect(() => {
     let isMounted = true;
 
@@ -192,7 +268,6 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
         const g = await getGoogleMaps();
         if (!isMounted || !containerRef.current) return;
 
-        // If map already initialized, skip recreate
         if (mapInstanceRef.current) return;
 
         const map = new g.maps.Map(containerRef.current, {
@@ -204,20 +279,10 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: false,
-          restriction: {
-            latLngBounds: {
-              south: TAMIL_NADU_STATE_BOUNDS.south - 0.5,
-              west: TAMIL_NADU_STATE_BOUNDS.west - 0.5,
-              north: TAMIL_NADU_STATE_BOUNDS.north + 0.5,
-              east: TAMIL_NADU_STATE_BOUNDS.east + 0.5,
-            },
-            strictBounds: false,
-          },
         });
 
         mapInstanceRef.current = map;
 
-        // Main Selected Civic Location Pin Marker
         const pin = new g.maps.Marker({
           position: { lat: initialLat, lng: initialLng },
           map,
@@ -227,7 +292,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
           icon: {
             path: g.maps.SymbolPath.CIRCLE,
             scale: 9,
-            fillColor: '#0A84FF',
+            fillColor: markerSource === 'CURRENT_GPS' ? '#21D98B' : '#0A84FF',
             fillOpacity: 1,
             strokeColor: '#FFFFFF',
             strokeWeight: 3,
@@ -235,44 +300,42 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
         });
         mainMarkerRef.current = pin;
 
-        // Accuracy Halo Circle
+        const hasInitialAcc = typeof accuracyMeters === 'number' && accuracyMeters > 0;
         const circle = new g.maps.Circle({
           map,
           center: { lat: initialLat, lng: initialLng },
-          radius: 120,
+          radius: hasInitialAcc ? accuracyMeters : 0,
+          visible: hasInitialAcc,
           fillColor: '#0A84FF',
-          fillOpacity: 0.15,
+          fillOpacity: 0.14,
           strokeColor: '#64D2FF',
-          strokeOpacity: 0.6,
+          strokeOpacity: 0.65,
           strokeWeight: 1.5,
         });
         accuracyCircleRef.current = circle;
 
         if (interactive) {
-          // Click on map moves pin & reverse geocodes
           map.addListener('click', (e: google.maps.MapMouseEvent) => {
             if (!e.latLng) return;
-            handleCoordUpdate(e.latLng.lat(), e.latLng.lng(), 20, 'MAP_SELECTION');
+            void handleCoordUpdate(e.latLng.lat(), e.latLng.lng(), undefined, 'MAP_SELECTION');
           });
 
-          // Drag pin updates location
           pin.addListener('dragend', () => {
             const pos = pin.getPosition();
             if (!pos) return;
-            handleCoordUpdate(pos.lat(), pos.lng(), 15, 'MAP_SELECTION');
+            void handleCoordUpdate(pos.lat(), pos.lng(), undefined, 'MAP_SELECTION');
           });
 
-          // Viewport bounds changed listener with 350ms debouncing
           map.addListener('idle', () => {
             if (boundsTimeoutRef.current) {
               clearTimeout(boundsTimeoutRef.current);
             }
             boundsTimeoutRef.current = setTimeout(() => {
               const bounds = map.getBounds();
-              if (bounds && onBoundsChange) {
+              if (bounds && onBoundsChangeRef.current) {
                 const sw = bounds.getSouthWest();
                 const ne = bounds.getNorthEast();
-                onBoundsChange({
+                onBoundsChangeRef.current({
                   sw: [sw.lng(), sw.lat()],
                   ne: [ne.lng(), ne.lat()],
                 });
@@ -292,9 +355,18 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
       isMounted = false;
       if (boundsTimeoutRef.current) clearTimeout(boundsTimeoutRef.current);
     };
-  }, [interactive, handleCoordUpdate, onBoundsChange]);
+  }, [interactive, handleCoordUpdate]);
 
-  // Synchronize pin and map center when initialLat / initialLng change from external source (e.g. GPS Sync)
+  // Synchronize pin, accuracy circle, and map center when external coordinates or accuracy update
+  useEffect(() => {
+    setReportedAccuracyMeters(accuracyMeters);
+    setActiveMarkerSource(markerSource);
+    applyMarkerAppearance(markerSource, accuracyMeters);
+    if (accuracyMeters && accuracyMeters > 0) {
+      setAccuracyConfidence(accuracyMeters <= 25 ? 'high' : accuracyMeters <= 50 ? 'approximate' : 'low');
+    }
+  }, [accuracyMeters, markerSource, applyMarkerAppearance]);
+
   useEffect(() => {
     if (initialLat === undefined || initialLng === undefined) return;
     if (!Number.isFinite(initialLat) || !Number.isFinite(initialLng)) return;
@@ -315,12 +387,14 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
     }
   }, [initialLat, initialLng, currentCoords.lat, currentCoords.lng]);
 
-  // Handle selectedDistrictId prop updates: smoothly fly to district bounds
+  // Handle explicit selectedDistrictId changes without overwriting an active GPS lock
   useEffect(() => {
     if (!selectedDistrictId || !mapInstanceRef.current || !window.google?.maps) return;
+    if (lastLocationDistrictRef.current === selectedDistrictId) {
+      return;
+    }
 
     if (selectedDistrictId === 'all') {
-      // Zoom out to Tamil Nadu Statewide View
       mapInstanceRef.current.setCenter({ lat: TAMIL_NADU_CENTER[1], lng: TAMIL_NADU_CENTER[0] });
       mapInstanceRef.current.setZoom(TAMIL_NADU_DEFAULT_ZOOM);
       setResolvedDistrictName('All Tamil Nadu');
@@ -335,7 +409,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
         { lat: dist.bounds.north, lng: dist.bounds.east }
       );
       mapInstanceRef.current.fitBounds(bounds, { top: 40, bottom: 40, left: 40, right: 40 });
-      handleCoordUpdate(dist.center[1], dist.center[0], 100, 'MAP_SELECTION');
+      void handleCoordUpdate(dist.center[1], dist.center[0], undefined, 'MAP_SELECTION');
       setResolvedDistrictName(dist.name);
     }
   }, [selectedDistrictId, handleCoordUpdate]);
@@ -383,12 +457,12 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
 
       m.addListener('click', () => {
         infoWindow.open(mapInstanceRef.current, m);
-        onIncidentSelect?.(inc.id);
+        onIncidentSelectRef.current?.(inc.id);
       });
 
       incidentMarkersRef.current.push(m);
     });
-  }, [incidents, onIncidentSelect]);
+  }, [incidents]);
 
   // "Locate Me" GPS Button Handler
   const handleLocateMe = async () => {
@@ -730,13 +804,21 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
             style={{
               fontSize: '0.68rem',
               backgroundColor:
-                accuracyConfidence === 'high'
-                  ? 'rgba(48, 209, 88, 0.2)'
-                  : 'rgba(255, 214, 10, 0.2)',
-              color: accuracyConfidence === 'high' ? '#30D158' : '#FFD60A',
+                activeMarkerSource === 'CURRENT_GPS' && accuracyConfidence === 'high'
+                  ? 'rgba(33, 217, 139, 0.2)'
+                  : 'rgba(255, 181, 71, 0.2)',
+              color:
+                activeMarkerSource === 'CURRENT_GPS' && accuracyConfidence === 'high'
+                  ? '#21D98B'
+                  : '#FFB547',
             }}
           >
-            {accuracyConfidence.toUpperCase()} CONFIDENCE
+            {reportedAccuracyMeters ? `±${Math.round(reportedAccuracyMeters)}m • ` : ''}
+            {activeMarkerSource === 'CURRENT_GPS'
+              ? accuracyConfidence.toUpperCase()
+              : activeMarkerSource === 'IP_FALLBACK'
+                ? 'APPROX IP'
+                : 'MANUAL PIN'}
           </span>
         </div>
       </div>

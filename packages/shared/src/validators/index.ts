@@ -54,16 +54,33 @@ export const passwordSchema = z
 export const registerSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
-  firstName: z.string().min(1).max(100).trim(),
-  lastName: z.string().min(1).max(100).trim(),
-  phone: z.string().max(20).optional(),
-  organizationSlug: z.string().min(1).max(100),
+  firstName: z.string().min(1, 'First name is required').max(100).trim(),
+  lastName: z.string().min(1, 'Last name is required').max(100).trim(),
+  phone: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().max(20).optional()
+  ),
+  organizationSlug: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? 'metropolis' : v),
+    z.string().min(1).max(100).default('metropolis')
+  ),
+  role: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().max(64).optional()
+  ),
 });
 
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, 'Password is required'),
-  organizationSlug: z.string().min(1).max(100),
+  organizationSlug: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? 'metropolis' : v),
+    z.string().min(1).max(100).default('metropolis')
+  ),
+  role: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().max(64).optional()
+  ),
 });
 
 export const mfaVerifySchema = z.object({
@@ -73,7 +90,7 @@ export const mfaVerifySchema = z.object({
 
 export const forgotPasswordSchema = z.object({
   email: emailSchema,
-  organizationSlug: z.string().min(1).max(100),
+  organizationSlug: z.string().min(1).max(100).optional(),
 });
 
 export const resetPasswordSchema = z.object({
@@ -97,6 +114,18 @@ export const createIncidentSchema = z.object({
     ]),
     address: z.string().min(1).max(500),
   }),
+  locationMetadata: z
+    .object({
+      source: z.enum(['device', 'cached', 'ip', 'manual']).default('manual'),
+      accuracyMeters: z.number().min(0).max(100000).optional(),
+      capturedAt: z.string().max(64).optional(),
+      manuallyAdjusted: z.boolean().default(false),
+      confirmedByCitizen: z.boolean().default(true),
+      deviceCoordinates: z
+        .tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)])
+        .optional(),
+    })
+    .optional(),
   evidenceIds: z.array(objectIdSchema).max(10).optional(),
   reportingMode: z.enum(['standard', 'emergency', 'voice', 'quick']).default('standard'),
   ai: z
@@ -130,6 +159,7 @@ export const createIncidentSchema = z.object({
     })
     .optional(),
   aiInferenceId: z.string().optional(),
+  aiPredictionId: z.string().optional(),
   severityScore: z.number().optional(),
 });
 

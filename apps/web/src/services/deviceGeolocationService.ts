@@ -1,8 +1,8 @@
-// ============================================================
-// Civiora Accurate Device Geolocation & GPS Signal Engine
-// W3C Geolocation API + Multi-Tier Signal Recovery + Noise Filtering
-// Accuracy-Aware Classification + Explicit Status & Error Pipeline
-// ============================================================
+import {
+  acquirePrecisionLocation,
+  LocationAcquisitionError,
+  startLiveTrackingSession,
+} from './location/locationService';
 
 export type LocationAcquisitionStatus =
   | 'idle'
@@ -79,142 +79,38 @@ export function validateCoordinates(lat: number, lng: number, accuracy?: number)
 }
 
 /**
- * Acquire fresh device geolocation position using high-accuracy W3C API
- * Supports multi-tier failover (Satellite GPS -> Standard Wi-Fi triangulation)
- * NEVER silently substitutes hardcoded fallback coordinates
+ * Acquire fresh device geolocation position using bounded high-accuracy W3C watchPosition window.
+ * NEVER silently degrades to low-accuracy stale cache or fabricated fallback coordinates.
  */
 export async function acquireDevicePosition(
   options?: Partial<PositionOptions>
 ): Promise<ValidatedCoordinates> {
-  // 1. Verify Browser Support
-  if (typeof window === 'undefined' || !navigator?.geolocation) {
-    throw new GeolocationServiceError(
-      'UNSUPPORTED',
-      'Geolocation is not supported by your current browser. Please pick your location on Google Maps.',
-      false
-    );
-  }
-
-  // 2. Verify Secure Context (Required by browser security policies for Geolocation)
-  if (window.isSecureContext === false && window.location.hostname !== 'localhost') {
-    throw new GeolocationServiceError(
-      'INSECURE_CONTEXT',
-      'Geolocation requires a secure HTTPS connection. Please use HTTPS or select your location on Google Maps.',
-      false
-    );
-  }
-
-  // ── Tier 1: Fresh High-Accuracy Positioning (GNSS / Satellite) ─────────
-  const highAccuracyOptions: PositionOptions = {
-    enableHighAccuracy: true,
-    maximumAge: 0, // Demand fresh position, no stale cache
-    timeout: options?.timeout ?? 14000, // 14 seconds for realistic satellite lock
-  };
-
   try {
-    const pos = await requestPositionPromise(highAccuracyOptions);
-    return processRawPosition(pos, 'CURRENT_GPS');
+    const reading = await acquirePrecisionLocation({
+      maxWaitMs: options?.timeout ?? 15000,
+    });
+    return {
+      latitude: reading.latitude,
+      longitude: reading.longitude,
+      accuracy: reading.accuracy,
+      accuracyConfidence: classifyAccuracy(reading.accuracy),
+      timestamp: new Date(reading.timestamp).toISOString(),
+      heading: reading.heading ?? null,
+      speed: reading.speed ?? null,
+      source: 'CURRENT_GPS',
+    };
   } catch (err: any) {
-    // If permission was explicitly denied, fail immediately with clear instructions
-    if (err.code === 1 || err.type === 'PERMISSION_DENIED') {
-      throw new GeolocationServiceError(
-        'PERMISSION_DENIED',
-        'Location access was denied. Please allow location permissions in your browser address bar and try again.',
-        true
-      );
+    if (err instanceof LocationAcquisitionError) {
+      const mappedType: GeolocationErrorType =
+        err.type === 'ABORTED' ? 'UNKNOWN' : (err.type as GeolocationErrorType);
+      throw new GeolocationServiceError(mappedType, err.message, err.canRetry);
     }
-
-    console.warn('[Civiora GPS Engine] High-accuracy satellite acquisition note:', err.message || err);
-
-    // ── Tier 2: Resilient Standard Accuracy (Wi-Fi Triangulation) ─────────
-    try {
-      const fallbackOptions: PositionOptions = {
-        enableHighAccuracy: false,
-        maximumAge: 5000, // Up to 5s recent cache
-        timeout: 7000,
-      };
-
-      const pos = await requestPositionPromise(fallbackOptions);
-      return processRawPosition(pos, 'NETWORK_TRIANGULATION');
-    } catch (fallbackErr: any) {
-      if (fallbackErr.code === 1) {
-        throw new GeolocationServiceError(
-          'PERMISSION_DENIED',
-          'Location access was denied. Please allow location permissions in your browser address bar and try again.',
-          true
-        );
-      }
-
-      if (fallbackErr.code === 3 || err.code === 3) {
-        throw new GeolocationServiceError(
-          'TIMEOUT',
-          'GPS acquisition timed out while waiting for a satellite fix. Please retry or select your location on Google Maps.',
-          true
-        );
-      }
-
-      if (fallbackErr.code === 2 || err.code === 2) {
-        throw new GeolocationServiceError(
-          'POSITION_UNAVAILABLE',
-          'Device location is currently unavailable. Please check that device location services are enabled.',
-          true
-        );
-      }
-
-      throw new GeolocationServiceError(
-        'UNKNOWN',
-        fallbackErr.message || err.message || 'Unable to retrieve your current location. Please select on Google Maps.',
-        true
-      );
-    }
-  }
-}
-
-/**
- * Promisified wrapper for navigator.geolocation.getCurrentPosition
- */
-function requestPositionPromise(opts: PositionOptions): Promise<GeolocationPosition> {
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve(pos),
-      (err) => reject(err),
-      opts
-    );
-  });
-}
-
-/**
- * Process raw GeolocationPosition and validate coordinates
- */
-function processRawPosition(
-  pos: GeolocationPosition,
-  source: 'CURRENT_GPS' | 'NETWORK_TRIANGULATION'
-): ValidatedCoordinates {
-  const lat = pos.coords.latitude;
-  const lng = pos.coords.longitude;
-  const rawAccuracy = pos.coords.accuracy;
-
-  if (!validateCoordinates(lat, lng, rawAccuracy)) {
     throw new GeolocationServiceError(
-      'INVALID_COORDINATES',
-      'Device returned invalid or out-of-range coordinates.',
+      'UNKNOWN',
+      err?.message || 'Unable to acquire device location.',
       true
     );
   }
-
-  const accuracy = Math.round(rawAccuracy);
-  const accuracyConfidence = classifyAccuracy(accuracy);
-
-  return {
-    latitude: lat,
-    longitude: lng,
-    accuracy,
-    accuracyConfidence,
-    timestamp: new Date(pos.timestamp || Date.now()).toISOString(),
-    heading: pos.coords.heading ?? null,
-    speed: pos.coords.speed ?? null,
-    source,
-  };
 }
 
 /**
@@ -226,50 +122,39 @@ export function watchDevicePosition(
   onError: (err: GeolocationServiceError) => void,
   options?: PositionOptions
 ): () => void {
-  if (typeof window === 'undefined' || !navigator?.geolocation) {
+  try {
+    return startLiveTrackingSession({
+      onReading: (reading) => {
+        onUpdate({
+          latitude: reading.latitude,
+          longitude: reading.longitude,
+          accuracy: reading.accuracy,
+          accuracyConfidence: classifyAccuracy(reading.accuracy),
+          timestamp: new Date(reading.timestamp).toISOString(),
+          heading: reading.heading ?? null,
+          speed: reading.speed ?? null,
+          source: 'CURRENT_GPS',
+        });
+      },
+      onError: (err) => {
+        const mappedType: GeolocationErrorType =
+          err.type === 'ABORTED' ? 'UNKNOWN' : (err.type as GeolocationErrorType);
+        onError(new GeolocationServiceError(mappedType, err.message, err.canRetry));
+      },
+      minIntervalMs: options?.maximumAge ?? 2000,
+    });
+  } catch (err: any) {
+    const mappedType: GeolocationErrorType =
+      err instanceof LocationAcquisitionError && err.type !== 'ABORTED'
+        ? (err.type as GeolocationErrorType)
+        : 'UNSUPPORTED';
     onError(
       new GeolocationServiceError(
-        'UNSUPPORTED',
-        'Geolocation is not supported by your current browser.',
+        mappedType,
+        err?.message || 'Geolocation is not supported by your current browser.',
         false
       )
     );
     return () => {};
   }
-
-  const watchOptions: PositionOptions = {
-    enableHighAccuracy: true,
-    maximumAge: 2000,
-    timeout: 15000,
-    ...options,
-  };
-
-  const watchId = navigator.geolocation.watchPosition(
-    (pos) => {
-      try {
-        const validated = processRawPosition(pos, 'CURRENT_GPS');
-        onUpdate(validated);
-      } catch (err: any) {
-        if (err instanceof GeolocationServiceError) {
-          onError(err);
-        }
-      }
-    },
-    (err) => {
-      const errType: GeolocationErrorType =
-        err.code === 1 ? 'PERMISSION_DENIED' : err.code === 2 ? 'POSITION_UNAVAILABLE' : 'TIMEOUT';
-      onError(
-        new GeolocationServiceError(
-          errType,
-          err.message || 'Error occurred while tracking device location.',
-          true
-        )
-      );
-    },
-    watchOptions
-  );
-
-  return () => {
-    navigator.geolocation.clearWatch(watchId);
-  };
 }

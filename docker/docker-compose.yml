@@ -15,7 +15,29 @@ services:
       - "27017:27017"
     environment:
       MONGO_INITDB_DATABASE: civicpulse_dev
+      # ── Civiora AI Service (Independent FastAPI Deployment) ──
+  ai-service:
+    build:
+      context: ../apps/ai-service
+      dockerfile: Dockerfile
+    container_name: civiora-ai-service
+    ports:
+      - "8000:8000"
+    environment:
+      AI_SERVICE_PORT: 8000
+      AI_REQUIRE_AUTH: "true"
+      AI_SERVICE_SECRET: ${AI_SERVICE_KEY:-civicpulse-ai-internal-key-2026}
+      MODEL_VERSION: civiora-yolo26n-v1
+      MODEL_PATH: models/best.pt
+      CORS_ORIGINS: http://localhost:5173,http://localhost:4000
     volumes:
+      - ../apps/ai-service/models:/app/models:ro
+      - ../apps/ai-service/artifacts/feedback:/app/artifacts/feedback
+    profiles:
+      - ai
+    restart: unless-stopped
+
+volumes:
       - mongodb_data:/data/db
     healthcheck:
       test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
@@ -31,7 +53,29 @@ services:
     ports:
       - "6379:6379"
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+      # ── Civiora AI Service (Independent FastAPI Deployment) ──
+  ai-service:
+    build:
+      context: ../apps/ai-service
+      dockerfile: Dockerfile
+    container_name: civiora-ai-service
+    ports:
+      - "8000:8000"
+    environment:
+      AI_SERVICE_PORT: 8000
+      AI_REQUIRE_AUTH: "true"
+      AI_SERVICE_SECRET: ${AI_SERVICE_KEY:-civicpulse-ai-internal-key-2026}
+      MODEL_VERSION: civiora-yolo26n-v1
+      MODEL_PATH: models/best.pt
+      CORS_ORIGINS: http://localhost:5173,http://localhost:4000
     volumes:
+      - ../apps/ai-service/models:/app/models:ro
+      - ../apps/ai-service/artifacts/feedback:/app/artifacts/feedback
+    profiles:
+      - ai
+    restart: unless-stopped
+
+volumes:
       - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -85,6 +129,28 @@ services:
         condition: service_healthy
     profiles:
       - tools
+    restart: unless-stopped
+
+  # ── Civiora AI Service (Independent FastAPI Deployment) ──
+  ai-service:
+    build:
+      context: ../apps/ai-service
+      dockerfile: Dockerfile
+    container_name: civiora-ai-service
+    ports:
+      - "8000:8000"
+    environment:
+      AI_SERVICE_PORT: 8000
+      AI_REQUIRE_AUTH: "true"
+      AI_SERVICE_SECRET: ${AI_SERVICE_KEY:-civicpulse-ai-internal-key-2026}
+      MODEL_VERSION: civiora-yolo26n-v1
+      MODEL_PATH: models/best.pt
+      CORS_ORIGINS: http://localhost:5173,http://localhost:4000
+    volumes:
+      - ../apps/ai-service/models:/app/models:ro
+      - ../apps/ai-service/artifacts/feedback:/app/artifacts/feedback
+    profiles:
+      - ai
     restart: unless-stopped
 
 volumes:

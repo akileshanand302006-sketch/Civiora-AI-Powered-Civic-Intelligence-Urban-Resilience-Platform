@@ -315,7 +315,7 @@ export async function generateIncidentPdf(report: IncidentReportDTO): Promise<Bu
         .fillColor(colors.textMuted)
         .fontSize(7.5)
         .text(
-          `Inference Confidence: ${(report.aiFindings.confidence ? report.aiFindings.confidence * 100 : 94.2).toFixed(1)}%  •  Human Review State: Automated Sensor Verified`,
+          `Inference Confidence: ${report.aiFindings.confidence !== undefined && report.aiFindings.confidence > 0 ? `${(report.aiFindings.confidence * 100).toFixed(1)}%` : 'Unavailable (Manual Assessment)'}  •  Review State: AI Suggestion (Pending Officer Confirmation)`,
           50,
           aiY + 54
         );
@@ -644,37 +644,43 @@ export async function generateResolutionPdf(data: ResolutionPdfData): Promise<Bu
       doc.y = cardY + 130;
 
       // ── 4. COMPLETION SUMMARY & INSPECTION NOTES ─────────────
+      const summaryBoxTop = doc.y;
+      const summaryText = data.completionSummary || 'Repair work successfully completed to municipal technical standards.';
+      const materialsText =
+        data.materialsUsed || data.inspectionNotes
+          ? `Materials/Equipment: ${data.materialsUsed || 'Standard equipment deployed'} • Inspection Notes: ${data.inspectionNotes || 'None'}`
+          : '';
+
+      const estSummaryHeight = doc.heightOfString(summaryText, { width: contentWidth - 20 });
+      const estMatHeight = materialsText ? doc.heightOfString(materialsText, { width: contentWidth - 20 }) + 8 : 0;
+      const summaryBoxHeight = Math.max(82, 34 + estSummaryHeight + estMatHeight + 12);
+
       doc
-        .rect(40, doc.y, contentWidth, 80)
+        .rect(40, summaryBoxTop, contentWidth, summaryBoxHeight)
         .fillAndStroke(colors.bgCard, colors.borderLight);
 
       doc
         .fillColor(colors.primaryNavy)
         .fontSize(9)
         .font('Helvetica-Bold')
-        .text('WORK COMPLETION SUMMARY & ON-SITE REPAIR RECORD', 50, doc.y + 10);
+        .text('WORK COMPLETION SUMMARY & ON-SITE REPAIR RECORD', 50, summaryBoxTop + 10);
 
       doc
         .fillColor(colors.textDark)
         .fontSize(8.5)
         .font('Helvetica')
-        .text(data.completionSummary || 'Repair work successfully completed to municipal technical standards.', 50, doc.y + 26, {
+        .text(summaryText, 50, summaryBoxTop + 26, {
           width: contentWidth - 20,
         });
 
-      if (data.materialsUsed || data.inspectionNotes) {
+      if (materialsText) {
         doc
           .fillColor(colors.textMuted)
           .fontSize(8)
-          .text(
-            `Materials/Equipment: ${data.materialsUsed || 'Standard equipment deployed'} • Inspection Notes: ${data.inspectionNotes || 'None'}`,
-            50,
-            doc.y + 54,
-            { width: contentWidth - 20 }
-          );
+          .text(materialsText, 50, summaryBoxTop + 32 + estSummaryHeight, { width: contentWidth - 20 });
       }
 
-      doc.y += 92;
+      doc.y = summaryBoxTop + summaryBoxHeight + 12;
 
       // ── 5. VERIFICATION & AUDIT INTEGRITY BOX ─────────────────
       doc

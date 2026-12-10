@@ -36,6 +36,7 @@ class SeverityAssessmentResult(BaseModel):
 # Calibrated against municipal triaging guidelines and physical hazard impact
 CATEGORY_BASE_RISK = {
     "emergency_incident": 95,
+    "transformer_hazard": 92,
     "exposed_electrical_hazard": 88,
     "flooding": 78,
     "fallen_tree": 72,

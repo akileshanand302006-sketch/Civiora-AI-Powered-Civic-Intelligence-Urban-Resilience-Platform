@@ -85,3 +85,37 @@ apps/mobile/pubspec.lock
 @latest/
 .cache/
 *.log
+
+# Private citizen evidence uploads
+apps/backend/private_uploads/
+
+# Large AI datasets & training weights (keep scripts, configs, and reports tracked)
+ai/datasets/raw/
+ai/datasets/staging/
+ai/datasets/processed/images/
+ai/datasets/processed/labels/
+ai/datasets/processed/labels_seg/
+ai/datasets/processed/inspection/
+ai/datasets/custom/images/
+ai/datasets/custom/labels/
+ai/datasets/custom/coco_imports/
+ai/runs/
+ai/weights/
+runs/
+apps/artifacts/
+apps/ai-service/artifacts/cache/
+apps/ai-service/artifacts/civiora_training/
+apps/ai-service/artifacts/models/
+apps/ai-service/models/*.pt
+apps/ai-service/models/*.onnx
+*.pt
+*.pth
+*.onnx
+*.pkl
+*.whl
+!apps/ai-service/models/.gitkeep
+!ml_models/.gitkeep
+
+# Local uploads & runtime scratch
+apps/backend/uploads/
+tmp/

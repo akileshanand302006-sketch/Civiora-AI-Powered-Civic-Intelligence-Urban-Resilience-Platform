@@ -40,11 +40,11 @@ $glass-blur-strong: 44px;
 $glass-blur-ultra: 56px;
 $glass-saturate: 195%;
 
-// ── Spatial Depth & Elevation (Navy-tinted ambient shadows) ─
-$depth-1: 0 4px 20px rgba(2, 6, 14, 0.45);
-$depth-2: 0 10px 32px -4px rgba(2, 6, 14, 0.65);
-$depth-3: 0 18px 48px -6px rgba(2, 6, 14, 0.8);
-$depth-floating: 0 28px 72px -12px rgba(2, 6, 14, 0.9), 0 0 40px -8px rgba(82, 127, 199, 0.15);
+// ── Spatial Depth & Elevation (Royal Sapphire ambient shadows) ─
+$depth-1: 0 4px 20px rgba(9, 23, 71, 0.55);
+$depth-2: 0 10px 32px -4px rgba(9, 23, 71, 0.72);
+$depth-3: 0 18px 48px -6px rgba(9, 23, 71, 0.85);
+$depth-floating: 0 28px 72px -12px rgba(9, 23, 71, 0.92), 0 0 40px -8px rgba(59, 130, 246, 0.28);
 
 // ── Typography ────────────────────────────────────────────
 $font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;

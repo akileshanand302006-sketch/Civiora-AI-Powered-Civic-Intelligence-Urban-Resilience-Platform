@@ -12,11 +12,16 @@ import {
 interface ToastStore {
   toasts: NotificationItem[];
   addToast: (type: NotificationType, title: string, message?: string, durationMs?: number) => string;
+  success: (title: string, message?: string, durationMs?: number) => string;
+  error: (title: string, message?: string, durationMs?: number) => string;
+  warning: (title: string, message?: string, durationMs?: number) => string;
+  info: (title: string, message?: string, durationMs?: number) => string;
+  emergency: (title: string, message?: string, durationMs?: number) => string;
   removeToast: (id: string) => void;
   clearAll: () => void;
 }
 
-export const useToastStore = create<ToastStore>((set) => ({
+export const useToastStore = create<ToastStore>((set, get) => ({
   toasts: [],
   addToast: (type, title, message, durationMs = 5000) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
@@ -26,6 +31,11 @@ export const useToastStore = create<ToastStore>((set) => ({
     }));
     return id;
   },
+  success: (title, message, durationMs = 4500) => get().addToast('success', title, message, durationMs),
+  error: (title, message, durationMs = 6000) => get().addToast('error', title, message, durationMs),
+  warning: (title, message, durationMs = 5000) => get().addToast('warning', title, message, durationMs),
+  info: (title, message, durationMs = 4000) => get().addToast('info', title, message, durationMs),
+  emergency: (title, message, durationMs = 8000) => get().addToast('emergency', title, message, durationMs),
   removeToast: (id) =>
     set((state) => ({
       toasts: state.toasts.filter((t) => t.id !== id),

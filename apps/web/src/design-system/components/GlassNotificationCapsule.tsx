@@ -25,8 +25,8 @@ export const GlassNotificationCapsule: React.FC<{
       aria-label="Civiora System Notifications"
       style={{
         position: 'fixed',
-        bottom: '24px',
-        right: '24px',
+        bottom: '84px',
+        right: '20px',
         zIndex: 9999,
         display: 'flex',
         flexDirection: 'column',

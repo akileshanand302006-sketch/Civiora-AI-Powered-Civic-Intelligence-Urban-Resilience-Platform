@@ -13,7 +13,7 @@ import { GlassCommandBar } from '../design-system/components/GlassCommandBar';
 import { AuthGateModal } from '../components/guards/AuthGateModal';
 import { LocationSwitcherModal } from '../components/location/LocationSwitcherModal';
 import { useLocationStore } from '../stores/locationStore';
-import { animatePageEnter } from '../motion/motionSystem';
+import { GlowCursor } from '../components/reactbits';
 
 export const PublicLayout: React.FC = () => {
   const location = useLocation();
@@ -24,11 +24,6 @@ export const PublicLayout: React.FC = () => {
   }, [initializeLocation]);
 
   useEffect(() => {
-    // Trigger smooth spatial page entrance animation on route switch
-    const mainEl = document.getElementById('main-content-flow');
-    if (mainEl) {
-      animatePageEnter(mainEl);
-    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [location.pathname]);
 
@@ -38,6 +33,24 @@ export const PublicLayout: React.FC = () => {
     <div className="d-flex flex-column min-vh-100 position-relative overflow-hidden">
       {/* ── Layer 1-4: Interactive Atmospheric Canvas ─────────── */}
       <AtmosphericCanvas />
+
+      {/* ── Layer 4.5: Ambient Liquid Glow Cursor ─────────────── */}
+      <div
+        className="position-fixed top-0 start-0 w-100 h-100 pe-none"
+        style={{ zIndex: 3 }}
+        aria-hidden="true"
+      >
+        <GlowCursor
+          color="#3B82F6"
+          secondaryColor="#7DB2FF"
+          intensity={1.0}
+          trailWidth={2.8}
+          linger={1.2}
+          glow={0.9}
+          quality="medium"
+          maxDevicePixelRatio={1.25}
+        />
+      </div>
 
       {/* ── Layer 5: Global Modals (Auth Gate & Location Switcher) */}
       <AuthGateModal />
@@ -53,7 +66,7 @@ export const PublicLayout: React.FC = () => {
         className="flex-grow-1 position-relative"
         style={{
           zIndex: 5,
-          paddingTop: isFullScreenMap ? '64px' : '80px',
+          paddingTop: isFullScreenMap ? '68px' : '88px',
           paddingBottom: isFullScreenMap ? '0px' : '40px',
         }}
       >
