@@ -7,6 +7,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ROLE_LABELS, normalizeRole, type Role } from '@civicpulse/shared';
 import { api, API_BASE_URL } from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
+import { getDashboardPathForRole } from '../../config/navigation/navigationResolver';
 import { GlassSurface, GlassInput, GlassButton } from '../../design-system/components';
 import { RoleSelectorGrid } from '../../components/auth/RoleSelectorGrid';
 import { useRoleAvailability } from '../../components/auth/useRoleAvailability';
@@ -105,13 +106,14 @@ export const LoginPage: React.FC = () => {
 
       const safeRedirect = sanitizeInternalRedirect(searchParams.get('redirect'), '');
       const hasLocation = Boolean(localStorage.getItem('cp_selected_location'));
+      const roleDashboard = getDashboardPathForRole(data.user?.role);
 
       if (safeRedirect && safeRedirect !== '/dashboard') {
         navigate(safeRedirect, { replace: true });
       } else if (!hasLocation) {
-        navigate('/setup-location', { replace: true });
+        navigate(`/setup-location?redirect=${encodeURIComponent(roleDashboard)}`, { replace: true });
       } else {
-        navigate('/dashboard', { replace: true });
+        navigate(roleDashboard, { replace: true });
       }
     } catch (err: any) {
       if (!err?.response) {

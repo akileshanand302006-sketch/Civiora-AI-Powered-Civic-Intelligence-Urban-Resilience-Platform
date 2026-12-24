@@ -1,18 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RoleDashboardLayout } from '../components/layout/RoleDashboardLayout';
-import { MetricGrid } from '../components/shared/AnalyticsWidgets';
+import { MetricGrid, CategoryDistributionChart } from '../components/shared/AnalyticsWidgets';
+import { RoleQuickActionsBar } from '../components/shared/RoleQuickActionsBar';
 import { DataTable, type DataColumn } from '../components/shared/DataTable';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { ConfirmationDialog } from '../components/shared/ConfirmationDialog';
+import { useDashboardSection } from '../hooks/useDashboardSection';
 import { api } from '../services/api';
 import { useToastStore } from '../stores/toastStore';
 import { GlassSurface, GlassButton } from '../design-system/components';
 
 export const ModeratorDashboard: React.FC = () => {
   const toast = useToastStore();
-  const [section, setSection] = useState('moderation-overview');
+  const [section, setSection] = useDashboardSection('moderation-overview');
   const [incidents, setIncidents] = useState<any[]>([]);
   const [records, setRecords] = useState<any[]>([]);
+  const [dashMetrics, setDashMetrics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [actionDialog, setActionDialog] = useState<{ incident: any; decision: string } | null>(null);
   const [masterId, setMasterId] = useState('');
@@ -21,10 +24,18 @@ export const ModeratorDashboard: React.FC = () => {
   const loadQueue = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/moderation/queue');
-      const d = res.data?.data || {};
-      setIncidents(d.incidents || []);
-      setRecords(d.records || []);
+      const [res, dashRes] = await Promise.allSettled([
+        api.get('/moderation/queue'),
+        api.get('/moderator/dashboard'),
+      ]);
+      if (res.status === 'fulfilled') {
+        const d = res.value.data?.data || {};
+        setIncidents(d.incidents || []);
+        setRecords(d.records || []);
+      }
+      if (dashRes.status === 'fulfilled') {
+        setDashMetrics(dashRes.value.data?.data?.metrics || null);
+      }
     } finally {
       setLoading(false);
     }
@@ -88,29 +99,55 @@ export const ModeratorDashboard: React.FC = () => {
 
   return (
     <RoleDashboardLayout
-      title="Platform Content & Quality Moderation"
+      title="Civic Trust & Moderation Centre"
+      subtitle="Report Quality Triage, Duplicate Clustering, Spam Defense & Evidence Verification"
       activeSection={section}
       onSelectSection={setSection}
     >
+      <RoleQuickActionsBar
+        actions={[
+          { id: 'mod-pending', label: 'Pending Moderation', icon: 'bi-inboxes', variant: 'primary', onClick: () => setSection('pending-reviews') },
+          { id: 'mod-dup', label: 'Duplicate Queue', icon: 'bi-files', variant: 'ice', onClick: () => setSection('duplicate-reports') },
+          { id: 'mod-flag', label: 'Suspicious Reports', icon: 'bi-flag', variant: 'danger', onClick: () => setSection('suspicious-flagged') },
+          { id: 'mod-hist', label: 'Moderation Audit', icon: 'bi-journal-bookmark', variant: 'secondary', onClick: () => setSection('moderation-history') },
+        ]}
+        aiPrompts={[
+          'Find suspicious and duplicate reports',
+          'Show reports pending moderation',
+        ]}
+      />
+
       <MetricGrid
         items={[
-          { label: 'Pending Reviews', value: incidents.filter((i) => i.status === 'reported').length, icon: 'bi-inboxes', accent: '#FF9F0A' },
-          { label: 'Marked Duplicates', value: records.filter((r) => r.decision === 'marked_duplicate').length, icon: 'bi-files', accent: '#7DB2FF' },
-          { label: 'Flagged / Removed', value: records.filter((r) => ['flagged_suspicious', 'removed_inappropriate'].includes(r.decision)).length, icon: 'bi-flag-fill', accent: '#FF453A' },
+          { label: 'Pending Reviews', value: dashMetrics?.pendingModeration ?? incidents.filter((i) => i.status === 'reported').length, icon: 'bi-inboxes', accent: '#FF9F0A' },
+          { label: 'Marked Duplicates', value: dashMetrics?.duplicates ?? records.filter((r) => r.decision === 'marked_duplicate').length, icon: 'bi-files', accent: '#7DB2FF' },
+          { label: 'Flagged / Removed', value: dashMetrics?.suspicious ?? records.filter((r) => ['flagged_suspicious', 'removed_inappropriate'].includes(r.decision)).length, icon: 'bi-flag-fill', accent: '#FF453A' },
           { label: 'Decisions Logged', value: records.length, icon: 'bi-journal-check', accent: '#30D158' },
         ]}
       />
 
-      {['moderation-history', 'duplicate-reports', 'suspicious-flagged'].includes(section) ? (
+      {section === 'moderation-analytics' ? (
+        <CategoryDistributionChart
+          title="Moderation Decisions Breakdown"
+          items={[
+            { category: 'Approved', count: dashMetrics?.approved ?? records.filter((r) => r.decision === 'approved_authentic').length },
+            { category: 'Duplicates', count: dashMetrics?.duplicates ?? records.filter((r) => r.decision === 'marked_duplicate').length },
+            { category: 'Suspicious', count: dashMetrics?.suspicious ?? records.filter((r) => r.decision === 'flagged_suspicious').length },
+            { category: 'Clarifications', count: dashMetrics?.clarificationsRequested ?? records.filter((r) => r.decision === 'clarification_requested').length },
+          ]}
+        />
+      ) : ['moderation-history', 'duplicate-reports', 'suspicious-flagged', 'spam-detection', 'escalated-cases'].includes(section) ? (
         <DataTable
           data={
             section === 'duplicate-reports'
               ? records.filter((r) => r.decision === 'marked_duplicate')
-              : section === 'suspicious-flagged'
+              : section === 'suspicious-flagged' || section === 'spam-detection'
                 ? records.filter((r) =>
                     ['flagged_suspicious', 'removed_inappropriate', 'clarification_requested'].includes(r.decision),
                   )
-                : records
+                : section === 'escalated-cases'
+                  ? records.filter((r) => r.decision === 'flagged_suspicious')
+                  : records
           }
           keyExtractor={(r) => r.id || r._id}
           loading={loading}

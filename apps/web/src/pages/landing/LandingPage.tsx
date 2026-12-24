@@ -10,6 +10,7 @@ import { DEMO_GLOBE_ZONES } from '../../three/UrbanRiskGlobe';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { useLocationStore } from '../../stores/locationStore';
+import { getDashboardPathForRole } from '../../config/navigation/navigationResolver';
 import {
   GlassSurface,
   GlassCard,
@@ -28,7 +29,7 @@ import {
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
   const { selectedLocation, openAuthGate } = useLocationStore();
 
   const [activeTab, setActiveTab] = useState<'citizen' | 'worker' | 'officer' | 'admin'>('citizen');
@@ -166,15 +167,16 @@ export const LandingPage: React.FC = () => {
   }, [liveIncidents, liveMetrics]);
 
   const handleEnterCivicPulse = () => {
+    const targetDash = getDashboardPathForRole(user?.role);
     if (!isAuthenticated) {
       openAuthGate(
         'Sign in to access CivicPulse spatial intelligence and live operations.',
-        selectedLocation ? '/dashboard' : '/setup-location'
+        selectedLocation ? targetDash : '/setup-location'
       );
     } else if (!selectedLocation) {
       navigate('/setup-location');
     } else {
-      navigate('/dashboard');
+      navigate(targetDash);
     }
   };
 

@@ -1,26 +1,51 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { RoleDashboardLayout } from '../components/layout/RoleDashboardLayout';
 import { MetricGrid, CategoryDistributionChart } from '../components/shared/AnalyticsWidgets';
+import { RoleQuickActionsBar } from '../components/shared/RoleQuickActionsBar';
 import { StatusDoughnutChart } from '../components/charts/CosmicCharts';
 import { DataTable, type DataColumn } from '../components/shared/DataTable';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { ConfirmationDialog } from '../components/shared/ConfirmationDialog';
+import { useDashboardSection } from '../hooks/useDashboardSection';
 import { api } from '../services/api';
 import { useAuthStore } from '../stores/authStore';
 import { useToastStore } from '../stores/toastStore';
 import { downloadReportFile } from '../utils/downloadReport';
 import { GlassSurface, GlassButton } from '../design-system/components';
 
+const CITIZEN_STAGES = [
+  'Reported',
+  'Under Review',
+  'Verified',
+  'Assigned',
+  'In Progress',
+  'Completion Submitted',
+  'Resolved',
+];
+
+function resolveCitizenStageIndex(status?: string, reportStatus?: string): number {
+  const s = String(reportStatus || status || 'reported').toLowerCase();
+  if (['resolved', 'closed'].includes(s)) return 6;
+  if (s.includes('completion')) return 5;
+  if (s === 'in_progress') return 4;
+  if (s === 'assigned') return 3;
+  if (s === 'verified') return 2;
+  if (s === 'triaged') return 1;
+  return 0;
+}
+
 export const CitizenDashboard: React.FC = () => {
   const { user } = useAuthStore();
+  const navigate = useNavigate();
   const toast = useToastStore();
-  const [section, setSection] = useState('citizen-overview');
+  const [section, setSection] = useDashboardSection('citizen-overview');
   const [loading, setLoading] = useState(true);
   const [myReports, setMyReports] = useState<any[]>([]);
   const [communityReports, setCommunityReports] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [analytics, setAnalytics] = useState<any>(null);
+  const [dashMetrics, setDashMetrics] = useState<any>(null);
   const [selectedReport, setSelectedReport] = useState<any>(null);
   const [slaInfo, setSlaInfo] = useState<any>(null);
   const [reopenTarget, setReopenTarget] = useState<any>(null);
@@ -29,11 +54,12 @@ export const CitizenDashboard: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [mineRes, pubRes, statsRes, notifRes] = await Promise.allSettled([
+      const [mineRes, pubRes, statsRes, notifRes, dashRes] = await Promise.allSettled([
         api.get('/incidents?myReports=true&limit=50'),
         api.get('/incidents?publicFeed=true&limit=30'),
         api.get('/analytics/overview'),
         api.get('/notifications'),
+        api.get('/citizen/dashboard'),
       ]);
       if (mineRes.status === 'fulfilled') setMyReports(mineRes.value.data?.data || []);
       if (pubRes.status === 'fulfilled') setCommunityReports(pubRes.value.data?.data || []);
@@ -41,6 +67,9 @@ export const CitizenDashboard: React.FC = () => {
       if (notifRes.status === 'fulfilled') {
         const rawNotifs = notifRes.value.data?.data;
         setNotifications(Array.isArray(rawNotifs) ? rawNotifs : rawNotifs?.notifications || []);
+      }
+      if (dashRes.status === 'fulfilled') {
+        setDashMetrics(dashRes.value.data?.data?.metrics || null);
       }
     } finally {
       setLoading(false);
@@ -174,7 +203,8 @@ export const CitizenDashboard: React.FC = () => {
 
   return (
     <RoleDashboardLayout
-      title="Citizen Portal"
+      title="Citizen Civic Portal"
+      subtitle="Submit Hazards, Track Real-Time Resolution Progress & Verify Nearby Issues"
       activeSection={section}
       onSelectSection={setSection}
       headerRight={
@@ -185,12 +215,25 @@ export const CitizenDashboard: React.FC = () => {
         </Link>
       }
     >
+      <RoleQuickActionsBar
+        actions={[
+          { id: 'cit-rep', label: 'Report an Issue', icon: 'bi-plus-circle-fill', variant: 'primary', onClick: () => navigate('/report') },
+          { id: 'cit-trk', label: 'Track My Issues', icon: 'bi-geo-alt', variant: 'ice', onClick: () => setSection('track-issues') },
+          { id: 'cit-near', label: 'Nearby Civic Issues', icon: 'bi-pin-map', variant: 'secondary', onClick: () => setSection('nearby-issues') },
+          { id: 'cit-map', label: 'Live City Map', icon: 'bi-map', variant: 'secondary', onClick: () => navigate('/live-map') },
+        ]}
+        aiPrompts={[
+          'Show my submitted civic reports and status',
+          'Check updates and notifications on my reports',
+        ]}
+      />
+
       <MetricGrid
         items={[
-          { label: 'Total Submitted', value: summary.totalReports ?? myReports.length, icon: 'bi-journal-text', accent: '#3B82F6' },
-          { label: 'Under Review', value: summary.underReviewReports ?? 0, icon: 'bi-hourglass-split', accent: '#7DB2FF' },
-          { label: 'Verified & Active', value: (summary.verifiedReports ?? 0) + (summary.activeJobs ?? 0), icon: 'bi-patch-check', accent: '#E6F0FF' },
-          { label: 'Resolved Reports', value: summary.resolvedReports ?? 0, icon: 'bi-check-circle-fill', accent: '#30D158' },
+          { label: 'My Total Reports', value: dashMetrics?.totalReports ?? summary.totalReports ?? myReports.length, icon: 'bi-journal-text', accent: '#3B82F6' },
+          { label: 'Under Review', value: dashMetrics?.underReview ?? summary.underReviewReports ?? 0, icon: 'bi-hourglass-split', accent: '#7DB2FF' },
+          { label: 'Verified & In Progress', value: (dashMetrics?.verified ?? 0) + (dashMetrics?.inProgress ?? 0), icon: 'bi-patch-check', accent: '#E6F0FF' },
+          { label: 'Resolved Reports', value: dashMetrics?.resolved ?? summary.resolvedReports ?? 0, icon: 'bi-check-circle-fill', accent: '#30D158' },
           { label: 'Reopened Reviews', value: summary.reopenedReports ?? 0, icon: 'bi-arrow-repeat', accent: '#FF9F0A' },
         ]}
       />
@@ -260,13 +303,63 @@ export const CitizenDashboard: React.FC = () => {
           )}
         </GlassSurface>
       ) : section === 'track-issues' ? (
+        <div className="d-flex flex-column gap-3">
+          {myReports.slice(0, 5).map((r) => {
+            const activeStage = resolveCitizenStageIndex(r.status, r.reportStatus);
+            return (
+              <GlassSurface key={r.id || r._id} tier="medium" depth="subtle" className="p-3" style={{ borderRadius: '18px' }}>
+                <div className="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+                  <div>
+                    <span className="small font-monospace text-info me-2">{r.incidentNumber}</span>
+                    <strong className="small text-white">{r.title}</strong>
+                  </div>
+                  <StatusBadge status={r.status} />
+                </div>
+                <div className="d-flex flex-wrap align-items-center gap-2 mt-2">
+                  {CITIZEN_STAGES.map((label, sIdx) => {
+                    const reached = sIdx <= activeStage;
+                    return (
+                      <div
+                        key={label}
+                        className="px-2 py-1 rounded-pill d-inline-flex align-items-center gap-1"
+                        style={{
+                          fontSize: '0.68rem',
+                          background: reached ? 'rgba(34, 211, 238, 0.18)' : 'rgba(255,255,255,0.05)',
+                          border: `1px solid ${reached ? 'rgba(34, 211, 238, 0.45)' : 'rgba(255,255,255,0.08)'}`,
+                          color: reached ? '#22D3EE' : '#94A3B8',
+                        }}
+                      >
+                        <i className={`bi ${reached ? 'bi-check-circle-fill' : 'bi-circle'}`} />
+                        <span>{label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </GlassSurface>
+            );
+          })}
+          <DataTable
+            data={myReports.filter((r) => !['resolved', 'closed'].includes((r.status || '').toLowerCase()))}
+            columns={columns}
+            keyExtractor={(r) => r.id || r._id}
+            loading={loading}
+            emptyTitle="All Issues Resolved"
+            emptyMessage="You have no active unresolved reports pending dispatch or repair."
+          />
+        </div>
+      ) : section === 'nearby-issues' ? (
         <DataTable
-          data={myReports.filter((r) => !['resolved', 'closed'].includes((r.status || '').toLowerCase()))}
-          columns={columns}
+          data={communityReports.filter((r) => String(r.reportedBy?._id || r.reportedBy) !== String(user?.id))}
+          columns={[
+            { key: 'num', header: 'Ref', render: (r) => <span className="small font-monospace text-info">{r.incidentNumber}</span> },
+            { key: 'title', header: 'Public Hazard', render: (r) => <span className="small text-white">{r.title}</span> },
+            { key: 'addr', header: 'Area', render: (r) => <span className="small text-secondary">{r.location?.address}</span> },
+            { key: 'st', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+          ]}
           keyExtractor={(r) => r.id || r._id}
           loading={loading}
-          emptyTitle="All Issues Resolved"
-          emptyMessage="You have no active unresolved reports pending dispatch or repair."
+          emptyTitle="No Nearby Public Reports"
+          emptyMessage="Verified public civic hazards in your municipality appear here."
         />
       ) : section === 'feedback-reviews' ? (
         <GlassSurface tier="medium" depth="subtle" glow className="p-4" style={{ borderRadius: '20px' }}>

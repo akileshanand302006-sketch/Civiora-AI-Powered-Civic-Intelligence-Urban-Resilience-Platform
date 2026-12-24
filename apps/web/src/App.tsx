@@ -42,6 +42,8 @@ class AppErrorBoundary extends React.Component<
     return this.props.children;
   }
 }
+
+import { ROLES } from '@civicpulse/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { PermissionProvider } from './auth/PermissionProvider';
 import { LocationProvider } from './contexts/LocationContext';
@@ -61,7 +63,17 @@ import { LocationSetupPage } from './pages/location/LocationSetupPage';
 import { ContactPage } from './pages/contact/ContactPage';
 import { ReportIncidentPage } from './pages/citizen/ReportIncidentPage';
 import { LiveCityMapPage } from './pages/map/LiveCityMapPage';
-import { DashboardPage } from './pages/dashboard/DashboardPage';
+import { IntelligenceWorkspacePage } from './pages/intelligence/IntelligenceWorkspacePage';
+import { RoleDashboardRedirect } from './routes/RoleBasedRouter';
+import { SystemAdminDashboard } from './dashboards/SystemAdminDashboard';
+import { TenantAdminDashboard } from './dashboards/TenantAdminDashboard';
+import { DepartmentManagerDashboard } from './dashboards/DepartmentManagerDashboard';
+import { DepartmentOfficerDashboard } from './dashboards/DepartmentOfficerDashboard';
+import { FieldWorkerDashboard } from './dashboards/FieldWorkerDashboard';
+import { CitizenDashboard } from './dashboards/CitizenDashboard';
+import { EmergencyOperatorDashboard } from './dashboards/EmergencyOperatorDashboard';
+import { ModeratorDashboard } from './dashboards/ModeratorDashboard';
+import { SecurityAuditorDashboard } from './dashboards/SecurityAuditorDashboard';
 import { GlassNotificationCapsule } from './design-system/components/GlassNotificationCapsule';
 import { useToastStore } from './stores/toastStore';
 
@@ -74,69 +86,163 @@ export const App: React.FC = () => {
         <PermissionProvider>
           <LocationProvider>
             <Routes>
-          <Route element={<PublicLayout />}>
-            {/* Public Routes */}
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/contact" element={<ContactPage />} />
-            <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
-            <Route path="/register" element={<GuestRoute><RegisterPage /></GuestRoute>} />
-            <Route path="/mfa" element={<MfaVerifyPage />} />
-            <Route path="/forgot-password" element={<GuestRoute><ForgotPasswordPage /></GuestRoute>} />
-            <Route path="/reset-password" element={<GuestRoute><ResetPasswordPage /></GuestRoute>} />
-            <Route path="/verify-email" element={<VerifyEmailPage />} />
-            <Route path="/unauthorized" element={<UnauthorizedPage />} />
-            <Route path="/session-expired" element={<SessionExpiredPage />} />
+              <Route element={<PublicLayout />}>
+                {/* Public Routes */}
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
+                <Route path="/register" element={<GuestRoute><RegisterPage /></GuestRoute>} />
+                <Route path="/mfa" element={<MfaVerifyPage />} />
+                <Route path="/forgot-password" element={<GuestRoute><ForgotPasswordPage /></GuestRoute>} />
+                <Route path="/reset-password" element={<GuestRoute><ResetPasswordPage /></GuestRoute>} />
+                <Route path="/verify-email" element={<VerifyEmailPage />} />
+                <Route path="/unauthorized" element={<UnauthorizedPage />} />
+                <Route path="/session-expired" element={<SessionExpiredPage />} />
 
-            {/* Authenticated Route: Location Setup */}
-            <Route
-              path="/setup-location"
-              element={
-                <ProtectedRoute>
-                  <LocationSetupPage />
-                </ProtectedRoute>
-              }
-            />
+                {/* Authenticated Route: Location Setup */}
+                <Route
+                  path="/setup-location"
+                  element={
+                    <ProtectedRoute>
+                      <LocationSetupPage />
+                    </ProtectedRoute>
+                  }
+                />
 
-            {/* Role-Based Command Center Dashboard */}
-            <Route
-              path="/dashboard"
-              element={
-                <ProtectedRoute>
-                  <LocationRequiredRoute>
-                    <DashboardPage />
-                  </LocationRequiredRoute>
-                </ProtectedRoute>
-              }
-            />
+                {/* Legacy /dashboard resolves automatically to caller's dedicated role route */}
+                <Route
+                  path="/dashboard"
+                  element={
+                    <ProtectedRoute>
+                      <RoleDashboardRedirect />
+                    </ProtectedRoute>
+                  }
+                />
 
-            {/* Citizen / Authorized Issue Reporting */}
-            <Route
-              path="/report"
-              element={
-                <ProtectedRoute requiredPermissions={[PERMISSIONS.REPORTS_CREATE]}>
-                  <LocationRequiredRoute>
-                    <ReportIncidentPage />
-                  </LocationRequiredRoute>
-                </ProtectedRoute>
-              }
-            />
+                {/* ── Nine Separate Role-Protected Dashboard Routes ─────────── */}
+                <Route
+                  path="/admin/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={[ROLES.SYSTEM_ADMIN]}>
+                      <LocationRequiredRoute><SystemAdminDashboard /></LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/tenant/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={[ROLES.TENANT_ADMIN]}>
+                      <LocationRequiredRoute><TenantAdminDashboard /></LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/manager/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={[ROLES.MANAGER]}>
+                      <LocationRequiredRoute><DepartmentManagerDashboard /></LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/officer/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={[ROLES.OFFICER]}>
+                      <LocationRequiredRoute><DepartmentOfficerDashboard /></LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/worker/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={[ROLES.FIELD_WORKER]}>
+                      <LocationRequiredRoute><FieldWorkerDashboard /></LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/citizen/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={[ROLES.CITIZEN]}>
+                      <LocationRequiredRoute><CitizenDashboard /></LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/emergency/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={[ROLES.EMERGENCY_OPERATOR]}>
+                      <LocationRequiredRoute><EmergencyOperatorDashboard /></LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/moderator/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={[ROLES.MODERATOR]}>
+                      <LocationRequiredRoute><ModeratorDashboard /></LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/auditor/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={[ROLES.SECURITY_AUDITOR]}>
+                      <LocationRequiredRoute><SecurityAuditorDashboard /></LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
 
-            {/* Geospatial Command Map */}
-            <Route
-              path="/live-map"
-              element={
-                <ProtectedRoute>
-                  <LocationRequiredRoute>
-                    <LiveCityMapPage />
-                  </LocationRequiredRoute>
-                </ProtectedRoute>
-              }
-            />
+                {/* Citizen / Authorized Issue Reporting */}
+                <Route
+                  path="/report"
+                  element={
+                    <ProtectedRoute requiredPermissions={[PERMISSIONS.REPORTS_CREATE]}>
+                      <LocationRequiredRoute>
+                        <ReportIncidentPage />
+                      </LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
 
-            <Route path="/analytics" element={<Navigate to="/dashboard" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-          </Routes>
+                {/* Geospatial Command Map */}
+                <Route
+                  path="/live-map"
+                  element={
+                    <ProtectedRoute
+                      allowedRoles={[
+                        ROLES.SYSTEM_ADMIN,
+                        ROLES.TENANT_ADMIN,
+                        ROLES.MANAGER,
+                        ROLES.OFFICER,
+                        ROLES.FIELD_WORKER,
+                        ROLES.CITIZEN,
+                        ROLES.EMERGENCY_OPERATOR,
+                      ]}
+                    >
+                      <LocationRequiredRoute>
+                        <LiveCityMapPage />
+                      </LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
+
+                {/* Dedicated Full-Screen Civiora AI Operations Workspace */}
+                <Route
+                  path="/intelligence"
+                  element={
+                    <ProtectedRoute>
+                      <LocationRequiredRoute>
+                        <IntelligenceWorkspacePage />
+                      </LocationRequiredRoute>
+                    </ProtectedRoute>
+                  }
+                />
+
+                <Route path="/analytics" element={<Navigate to="/dashboard" replace />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
             <GlassNotificationCapsule notifications={toasts} onDismiss={removeToast} />
           </LocationProvider>
         </PermissionProvider>

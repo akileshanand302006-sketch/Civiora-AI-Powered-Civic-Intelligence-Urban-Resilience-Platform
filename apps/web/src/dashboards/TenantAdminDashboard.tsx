@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { RoleDashboardLayout } from '../components/layout/RoleDashboardLayout';
 import { MetricGrid, CategoryDistributionChart } from '../components/shared/AnalyticsWidgets';
+import { RoleQuickActionsBar } from '../components/shared/RoleQuickActionsBar';
 import { StatusDoughnutChart } from '../components/charts/CosmicCharts';
 import { DataTable, type DataColumn } from '../components/shared/DataTable';
 import { StatusBadge } from '../components/shared/StatusBadge';
+import { useDashboardSection } from '../hooks/useDashboardSection';
 import { api } from '../services/api';
 import { useToastStore } from '../stores/toastStore';
 import { GlassSurface, GlassButton } from '../design-system/components';
@@ -21,9 +24,12 @@ const TENANT_ASSIGNABLE_ROLES = [
 ];
 
 export const TenantAdminDashboard: React.FC = () => {
+  const navigate = useNavigate();
   const toast = useToastStore();
-  const [section, setSection] = useState('tenant-overview');
+  const [section, setSection] = useDashboardSection('tenant-overview');
   const [analytics, setAnalytics] = useState<any>(null);
+  const [dashMetrics, setDashMetrics] = useState<any>(null);
+  const [tenantAudit, setTenantAudit] = useState<any[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [reports, setReports] = useState<any[]>([]);
@@ -46,7 +52,7 @@ export const TenantAdminDashboard: React.FC = () => {
   const loadTenant = useCallback(async () => {
     setLoading(true);
     try {
-      const [statsRes, deptRes, usrRes, repRes, jobRes, slaRes, notifRes] = await Promise.allSettled([
+      const [statsRes, deptRes, usrRes, repRes, jobRes, slaRes, notifRes, dashRes] = await Promise.allSettled([
         api.get('/analytics/overview'),
         api.get('/organizations/departments?all=true'),
         api.get('/users?includeInactive=true'),
@@ -54,6 +60,7 @@ export const TenantAdminDashboard: React.FC = () => {
         api.get('/operations/assignments'),
         api.get('/operations/sla-policies'),
         api.get('/notifications/operations'),
+        api.get('/tenant/dashboard'),
       ]);
       if (statsRes.status === 'fulfilled') setAnalytics(statsRes.value.data?.data);
       if (deptRes.status === 'fulfilled') setDepartments(deptRes.value.data?.data || []);
@@ -62,6 +69,11 @@ export const TenantAdminDashboard: React.FC = () => {
       if (jobRes.status === 'fulfilled') setJobs(jobRes.value.data?.data || []);
       if (slaRes.status === 'fulfilled') setSlas(slaRes.value.data?.data || []);
       if (notifRes.status === 'fulfilled') setDeliveries(notifRes.value.data?.data?.deliveries || []);
+      if (dashRes.status === 'fulfilled') {
+        const dd = dashRes.value.data?.data || {};
+        setDashMetrics(dd.metrics || null);
+        if (Array.isArray(dd.recentActivity)) setTenantAudit(dd.recentActivity);
+      }
     } finally {
       setLoading(false);
     }
@@ -175,16 +187,30 @@ export const TenantAdminDashboard: React.FC = () => {
 
   return (
     <RoleDashboardLayout
-      title="Tenant Municipality Administration"
+      title="Tenant Operations Workspace"
+      subtitle="Municipal Tenant Departments, Personnel Scope & SLA Policies"
       activeSection={section}
       onSelectSection={setSection}
     >
+      <RoleQuickActionsBar
+        actions={[
+          { id: 'ten-dept', label: 'Create Department', icon: 'bi-diagram-3', variant: 'primary', onClick: () => setSection('departments') },
+          { id: 'ten-usr', label: 'Tenant Personnel', icon: 'bi-people', variant: 'ice', onClick: () => setSection('tenant-users') },
+          { id: 'ten-rep', label: 'Tenant Reports', icon: 'bi-file-earmark-arrow-down', variant: 'secondary', onClick: () => setSection('tenant-exports') },
+          { id: 'ten-map', label: 'Tenant Live Map', icon: 'bi-map', variant: 'secondary', onClick: () => navigate('/live-map') },
+        ]}
+        aiPrompts={[
+          'Show tenant performance analytics for this month',
+          'List overdue jobs across departments',
+        ]}
+      />
+
       <MetricGrid
         items={[
-          { label: 'Departments', value: departments.length, icon: 'bi-diagram-3', accent: '#3B82F6' },
-          { label: 'Tenant Users', value: users.length, icon: 'bi-people', accent: '#7DB2FF' },
-          { label: 'Tenant Reports', value: s.totalReports ?? reports.length, icon: 'bi-journal-text', accent: '#E6F0FF' },
-          { label: 'SLA Compliance', value: `${s.slaComplianceRate ?? 100}%`, icon: 'bi-stopwatch', accent: '#30D158' },
+          { label: 'Departments', value: dashMetrics?.departmentCount ?? departments.length, icon: 'bi-diagram-3', accent: '#3B82F6' },
+          { label: 'Open Incidents', value: dashMetrics?.openIncidents ?? reports.length, icon: 'bi-journal-text', accent: '#FF9F0A' },
+          { label: 'Active Workers', value: dashMetrics?.activeWorkers ?? users.filter((u) => u.role === 'field_worker').length, icon: 'bi-people', accent: '#7DB2FF' },
+          { label: 'Resolution Rate', value: `${dashMetrics?.resolutionRate ?? s.slaComplianceRate ?? 100}%`, icon: 'bi-stopwatch', accent: '#30D158' },
         ]}
       />
 
@@ -320,6 +346,20 @@ export const TenantAdminDashboard: React.FC = () => {
                 ) : null,
             },
           ]}
+        />
+      ) : section === 'tenant-audit' ? (
+        <DataTable
+          data={tenantAudit}
+          keyExtractor={(l) => l.id || l._id}
+          loading={loading}
+          columns={[
+            { key: 't', header: 'Timestamp', render: (l) => <span className="small text-secondary">{new Date(l.timestamp).toLocaleString()}</span> },
+            { key: 'a', header: 'Action', render: (l) => <span className="small font-monospace text-info">{l.action}</span> },
+            { key: 'r', header: 'Actor Role', render: (l) => <span className="small">{l.actorRole}</span> },
+            { key: 'res', header: 'Resource', render: (l) => <span className="small">{l.resource}</span> },
+          ]}
+          emptyTitle="No Tenant Audit History"
+          emptyMessage="Audit activity strictly scoped to this municipal tenant appears here."
         />
       ) : section === 'tenant-reports' || section === 'operational-jobs' ? (
         <DataTable

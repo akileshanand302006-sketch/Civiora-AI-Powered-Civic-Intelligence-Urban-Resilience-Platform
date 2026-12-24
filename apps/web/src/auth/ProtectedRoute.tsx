@@ -3,9 +3,9 @@ import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router-dom
 import { useAuthStore } from '../stores/authStore';
 import { useLocationStore } from '../stores/locationStore';
 import { usePermissions } from '../auth/PermissionProvider';
-import { AccessDenied } from '../components/security/AccessDenied';
 import { GlassSurface } from '../design-system/components';
 import { sanitizeInternalRedirect } from '../utils/authValidation';
+import { getDashboardPathForRole } from '../config/navigation/navigationResolver';
 import type { Role } from '../config/roles';
 import type { Permission } from '../config/permissions';
 
@@ -15,13 +15,18 @@ interface ProtectedRouteProps {
   requiredPermissions?: Array<Permission | string>;
 }
 
+/**
+ * Guards authenticated and role/permission-scoped routes.
+ * Silently redirects unauthorized manual URL visits directly to the user's
+ * verified role dashboard — never rendering restricted page content or exposure banners.
+ */
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
   allowedRoles,
   requiredPermissions,
 }) => {
-  const { isAuthenticated, isLoading } = useAuthStore();
-  const { hasRole, hasAllPermissions } = usePermissions();
+  const { isAuthenticated, isLoading, user } = useAuthStore();
+  const { role, hasRole, hasAllPermissions } = usePermissions();
   const location = useLocation();
 
   if (isLoading) {
@@ -39,19 +44,21 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     return <Navigate to={`/login?redirect=${encodeURIComponent(location.pathname)}`} replace />;
   }
 
+  const ownDashboard = getDashboardPathForRole(role || user?.role);
+
   if (allowedRoles && allowedRoles.length > 0 && !hasRole(...allowedRoles)) {
-    return <AccessDenied requiredDetail={`Allowed roles: ${allowedRoles.join(', ')}`} />;
+    return <Navigate to={ownDashboard} replace />;
   }
 
   if (requiredPermissions && requiredPermissions.length > 0 && !hasAllPermissions(...requiredPermissions)) {
-    return <AccessDenied requiredDetail={`Required permissions: ${requiredPermissions.join(', ')}`} />;
+    return <Navigate to={ownDashboard} replace />;
   }
 
   return children ? <>{children}</> : <Outlet />;
 };
 
 export const GuestRoute: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, isLoading } = useAuthStore();
+  const { isAuthenticated, isLoading, user } = useAuthStore();
   const [searchParams] = useSearchParams();
 
   if (isLoading) {
@@ -66,8 +73,9 @@ export const GuestRoute: React.FC<{ children?: React.ReactNode }> = ({ children 
   }
 
   if (isAuthenticated) {
-    const target = sanitizeInternalRedirect(searchParams.get('redirect'), '/dashboard');
-    return <Navigate to={target} replace />;
+    const fallback = getDashboardPathForRole(user?.role);
+    const target = sanitizeInternalRedirect(searchParams.get('redirect'), fallback);
+    return <Navigate to={target === '/dashboard' ? fallback : target} replace />;
   }
 
   return children ? <>{children}</> : <Outlet />;

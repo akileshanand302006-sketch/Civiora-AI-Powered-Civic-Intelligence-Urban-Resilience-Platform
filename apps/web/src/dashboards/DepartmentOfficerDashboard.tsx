@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ALL_INCIDENT_CATEGORIES, PERMISSIONS } from '@civicpulse/shared';
 import { RoleDashboardLayout } from '../components/layout/RoleDashboardLayout';
-import { MetricGrid } from '../components/shared/AnalyticsWidgets';
+import { MetricGrid, CategoryDistributionChart } from '../components/shared/AnalyticsWidgets';
+import { RoleQuickActionsBar } from '../components/shared/RoleQuickActionsBar';
 import { DataTable, type DataColumn } from '../components/shared/DataTable';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { PermissionGuard } from '../components/security/PermissionGuard';
+import { useDashboardSection } from '../hooks/useDashboardSection';
 import { api } from '../services/api';
 import { useAuthStore } from '../stores/authStore';
 import { useToastStore } from '../stores/toastStore';
@@ -13,11 +16,14 @@ import { ConfirmationDialog } from '../components/shared/ConfirmationDialog';
 
 export const DepartmentOfficerDashboard: React.FC = () => {
   const { user } = useAuthStore();
+  const navigate = useNavigate();
   const toast = useToastStore();
-  const [section, setSection] = useState('officer-overview');
+  const [section, setSection] = useDashboardSection('officer-overview');
   const [incidents, setIncidents] = useState<any[]>([]);
   const [jobs, setJobs] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [dashMetrics, setDashMetrics] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<any>(null);
@@ -30,16 +36,22 @@ export const DepartmentOfficerDashboard: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [incRes, jobRes, statsRes, revRes] = await Promise.allSettled([
+      const [incRes, jobRes, statsRes, revRes, dashRes] = await Promise.allSettled([
         api.get('/incidents?limit=60'),
         api.get('/operations/assignments'),
         api.get('/analytics/overview'),
         api.get('/manager/completion-reviews'),
+        api.get('/officer/dashboard'),
       ]);
       if (incRes.status === 'fulfilled') setIncidents(incRes.value.data?.data || []);
       if (jobRes.status === 'fulfilled') setJobs(jobRes.value.data?.data || []);
       if (statsRes.status === 'fulfilled') setAnalytics(statsRes.value.data?.data);
       if (revRes.status === 'fulfilled') setReviews(revRes.value.data?.data || []);
+      if (dashRes.status === 'fulfilled') {
+        const dd = dashRes.value.data?.data || {};
+        setDashMetrics(dd.metrics || null);
+        if (Array.isArray(dd.notifications)) setNotifications(dd.notifications);
+      }
     } finally {
       setLoading(false);
     }
@@ -147,20 +159,48 @@ export const DepartmentOfficerDashboard: React.FC = () => {
 
   return (
     <RoleDashboardLayout
-      title="Department Officer Coordination"
+      title="Incident Verification Workspace"
+      subtitle="AI Analysis Inspection, Category Calibration & Department Triage Queue"
       activeSection={section}
       onSelectSection={setSection}
     >
-      <MetricGrid
-        items={[
-          { label: 'Verification Backlog', value: s.underReviewReports ?? 0, icon: 'bi-check2-square', accent: '#3B82F6' },
-          { label: 'Department Active Jobs', value: s.activeJobs ?? jobs.length, icon: 'bi-eye', accent: '#7DB2FF' },
-          { label: 'Overdue Escalations', value: s.overdueJobs ?? 0, icon: 'bi-alarm', accent: '#FF453A' },
-          { label: 'Verified Ready', value: s.verifiedReports ?? 0, icon: 'bi-patch-check', accent: '#30D158' },
+      <RoleQuickActionsBar
+        actions={[
+          { id: 'off-ver', label: 'Verification Queue', icon: 'bi-check2-square', variant: 'primary', onClick: () => setSection('report-verification') },
+          { id: 'off-ai', label: 'AI Analysis Review', icon: 'bi-stars', variant: 'ice', onClick: () => setSection('ai-analysis-review') },
+          { id: 'off-esc', label: 'Escalations', icon: 'bi-arrow-up-right-circle', variant: 'danger', onClick: () => setSection('escalations') },
+          { id: 'off-map', label: 'Department Map', icon: 'bi-map', variant: 'secondary', onClick: () => navigate('/live-map') },
+        ]}
+        aiPrompts={[
+          'Show incoming reports awaiting verification',
+          'Check overdue department jobs & escalations',
         ]}
       />
 
-      {section === 'completion-review' ? (
+      <MetricGrid
+        items={[
+          { label: 'Pending Verification', value: dashMetrics?.pendingVerification ?? s.underReviewReports ?? 0, icon: 'bi-check2-square', accent: '#3B82F6' },
+          { label: 'High Confidence AI', value: dashMetrics?.highConfidenceAI ?? 0, icon: 'bi-stars', accent: '#30D158' },
+          { label: 'Low Confidence AI', value: dashMetrics?.lowConfidenceAI ?? 0, icon: 'bi-exclamation-circle', accent: '#FF9F0A' },
+          { label: 'Verified Today', value: dashMetrics?.verifiedToday ?? s.verifiedReports ?? 0, icon: 'bi-patch-check', accent: '#7DB2FF' },
+        ]}
+      />
+
+      {section === 'notifications' ? (
+        <DataTable
+          data={notifications}
+          keyExtractor={(n) => n.id || n._id}
+          columns={[
+            { key: 't', header: 'Notification', render: (n) => <span className="small fw-semibold text-white">{n.title}</span> },
+            { key: 'm', header: 'Message', render: (n) => <span className="small text-secondary">{n.message}</span> },
+            { key: 'd', header: 'Date', render: (n) => <span className="small text-secondary">{new Date(n.createdAt).toLocaleString()}</span> },
+          ]}
+          emptyTitle="No Notifications"
+          emptyMessage="Department triage alerts and escalations appear here."
+        />
+      ) : section === 'verification-analytics' ? (
+        <CategoryDistributionChart title="Department Incident Breakdown" items={analytics?.byCategory || []} />
+      ) : section === 'completion-review' ? (
         <PermissionGuard permissions={[PERMISSIONS.JOBS_REVIEW_COMPLETION]} renderAccessDenied>
           <DataTable
             data={reviews.filter((r) => r.jobStatus === 'COMPLETION_SUBMITTED')}
@@ -236,11 +276,21 @@ export const DepartmentOfficerDashboard: React.FC = () => {
               data={
                 section === 'report-verification'
                   ? incidents.filter((i) => ['reported', 'triaged'].includes(i.status))
-                  : section === 'department-queue'
-                    ? incidents.filter((i) => ['verified', 'triaged', 'assigned', 'in_progress'].includes(i.status))
-                    : section === 'operational-history'
-                      ? incidents.filter((i) => ['resolved', 'closed', 'rejected'].includes(i.status))
-                      : incidents
+                  : section === 'ai-analysis-review'
+                    ? incidents.filter((i) => i.ai?.confidence !== undefined || ['reported', 'triaged'].includes(i.status))
+                    : section === 'evidence-inspection'
+                      ? incidents.filter((i) => (i.evidenceIds?.length || 0) > 0 || i.status === 'reported')
+                      : section === 'duplicate-reports'
+                        ? incidents.filter((i) => i.cluster?.totalReports > 1 || i.status === 'triaged')
+                        : section === 'verified-reports'
+                          ? incidents.filter((i) => i.status === 'verified')
+                          : section === 'rejected-reports'
+                            ? incidents.filter((i) => i.status === 'rejected')
+                            : section === 'department-queue'
+                              ? incidents.filter((i) => ['verified', 'triaged', 'assigned', 'in_progress'].includes(i.status))
+                              : section === 'operational-history'
+                                ? incidents.filter((i) => ['resolved', 'closed', 'rejected'].includes(i.status))
+                                : incidents
               }
               columns={cols}
               keyExtractor={(i) => i.id || i._id}

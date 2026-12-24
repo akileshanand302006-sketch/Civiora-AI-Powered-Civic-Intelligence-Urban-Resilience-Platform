@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { RoleDashboardLayout } from '../components/layout/RoleDashboardLayout';
 import { MetricGrid, CategoryDistributionChart } from '../components/shared/AnalyticsWidgets';
+import { RoleQuickActionsBar } from '../components/shared/RoleQuickActionsBar';
 import { StatusDoughnutChart } from '../components/charts/CosmicCharts';
 import { ActivityTimeline } from '../components/shared/ActivityTimeline';
 import { DataTable, type DataColumn } from '../components/shared/DataTable';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { ConfirmationDialog } from '../components/shared/ConfirmationDialog';
 import { AuthenticatedEvidenceImage } from '../components/shared/AuthenticatedEvidenceImage';
+import { useDashboardSection } from '../hooks/useDashboardSection';
 import { api } from '../services/api';
 import { useToastStore } from '../stores/toastStore';
 import { GlassSurface, GlassButton } from '../design-system/components';
@@ -15,9 +18,12 @@ import { IntelligenceReportsCentre } from '../components/reports/IntelligenceRep
 
 export const DepartmentManagerDashboard: React.FC = () => {
   const toast = useToastStore();
-  const [section, setSection] = useState('department-overview');
+  const navigate = useNavigate();
+  const [section, setSection] = useDashboardSection('department-overview');
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState<any>(null);
+  const [dashMetrics, setDashMetrics] = useState<any>(null);
+  const [notifications, setNotifications] = useState<any[]>([]);
   const [unassigned, setUnassigned] = useState<any[]>([]);
   const [jobs, setJobs] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
@@ -42,7 +48,7 @@ export const DepartmentManagerDashboard: React.FC = () => {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [statsRes, unRes, jobsRes, revRes, workRes, overdueRes, mgrAnRes] = await Promise.allSettled([
+      const [statsRes, unRes, jobsRes, revRes, workRes, overdueRes, mgrAnRes, dashRes] = await Promise.allSettled([
         api.get('/analytics/overview'),
         api.get('/manager/jobs/unassigned'),
         api.get('/manager/jobs'),
@@ -50,10 +56,16 @@ export const DepartmentManagerDashboard: React.FC = () => {
         api.get('/manager/workers/eligible'),
         api.get('/manager/jobs/overdue'),
         api.get('/manager/analytics'),
+        api.get('/manager/dashboard'),
       ]);
       const baseAnalytics = statsRes.status === 'fulfilled' ? statsRes.value.data?.data || {} : {};
       const mgrStats = mgrAnRes.status === 'fulfilled' ? mgrAnRes.value.data?.data || {} : {};
       setAnalytics({ ...baseAnalytics, ...mgrStats });
+      if (dashRes.status === 'fulfilled') {
+        const dd = dashRes.value.data?.data || {};
+        setDashMetrics(dd.metrics || null);
+        if (Array.isArray(dd.notifications)) setNotifications(dd.notifications);
+      }
       if (unRes.status === 'fulfilled') setUnassigned(unRes.value.data?.data || []);
       if (jobsRes.status === 'fulfilled') setJobs(jobsRes.value.data?.data || []);
       if (revRes.status === 'fulfilled') setReviews(revRes.value.data?.data || []);
@@ -350,19 +362,34 @@ export const DepartmentManagerDashboard: React.FC = () => {
 
   return (
     <RoleDashboardLayout
-      title="Department Manager Command"
+      title="Department Command Centre"
+      subtitle="Priority Dispatch, Eligible Worker Allocation, SLA Monitoring & Completion Review Gate"
       activeSection={section}
       onSelectSection={setSection}
       badges={badges}
     >
+      <RoleQuickActionsBar
+        actions={[
+          { id: 'mgr-un', label: 'Assign Workers', icon: 'bi-person-check', variant: 'primary', onClick: () => setSection('worker-assignment') },
+          { id: 'mgr-rev', label: 'Completion Reviews', icon: 'bi-patch-check', variant: 'ice', onClick: () => setSection('completion-approvals') },
+          { id: 'mgr-wrk', label: 'Worker Workload', icon: 'bi-people-fill', variant: 'secondary', onClick: () => setSection('worker-management') },
+          { id: 'mgr-rpt', label: 'Department Report', icon: 'bi-file-earmark-arrow-down', variant: 'secondary', onClick: () => setSection('intelligence-reports') },
+          { id: 'mgr-map', label: 'Dept Live Map', icon: 'bi-map', variant: 'secondary', onClick: () => navigate('/live-map') },
+        ]}
+        aiPrompts={[
+          'Show all unassigned issues in my department',
+          'Find the best available field worker for the top urgent issue',
+        ]}
+      />
+
       <MetricGrid
         items={[
-          { label: 'Unassigned Reports', value: unassigned.length, icon: 'bi-exclamation-circle', accent: '#FF9F0A' },
-          { label: 'Available Workers', value: workers.filter((w) => w.eligible).length, icon: 'bi-person-check', accent: '#30D158' },
-          { label: 'Active Jobs', value: s.activeJobs ?? 0, icon: 'bi-lightning', accent: '#3B82F6' },
-          { label: 'Pending Approvals', value: badges.pendingApprovals, icon: 'bi-patch-check', accent: '#7DB2FF' },
-          { label: 'Rework Queue', value: badges.rework, icon: 'bi-arrow-repeat', accent: '#FF6961' },
-          { label: 'Overdue Assignments', value: s.overdueJobs ?? 0, icon: 'bi-alarm', accent: '#FF453A' },
+          { label: 'Unassigned Issues', value: dashMetrics?.unassignedIssues ?? unassigned.length, icon: 'bi-exclamation-circle', accent: '#FF9F0A' },
+          { label: 'Available Workers', value: dashMetrics?.activeWorkers ?? workers.filter((w) => w.eligible).length, icon: 'bi-person-check', accent: '#30D158' },
+          { label: 'Active Jobs', value: dashMetrics?.inProgressJobs ?? s.activeJobs ?? 0, icon: 'bi-lightning', accent: '#3B82F6' },
+          { label: 'Pending Reviews', value: dashMetrics?.pendingReviews ?? badges.pendingApprovals, icon: 'bi-patch-check', accent: '#7DB2FF' },
+          { label: 'Rework Queue', value: dashMetrics?.reworkRequests ?? badges.rework, icon: 'bi-arrow-repeat', accent: '#FF6961' },
+          { label: 'Overdue SLA', value: dashMetrics?.overdueJobs ?? s.overdueJobs ?? 0, icon: 'bi-alarm', accent: '#FF453A' },
           { label: 'Resolution Rate', value: `${s.resolutionRate ?? 0}%`, icon: 'bi-graph-up', accent: '#30D158' },
           { label: 'Avg Active Time', value: `${s.avgCompletionMinutes ?? 0}m`, icon: 'bi-stopwatch', accent: '#E6F0FF' },
         ]}
@@ -370,6 +397,18 @@ export const DepartmentManagerDashboard: React.FC = () => {
 
       {section === 'intelligence-reports' ? (
         <IntelligenceReportsCentre defaultType="department_operational" />
+      ) : section === 'notifications' ? (
+        <DataTable
+          data={notifications}
+          keyExtractor={(n) => n.id || n._id}
+          columns={[
+            { key: 'title', header: 'Alert', render: (n) => <span className="small fw-semibold text-white">{n.title}</span> },
+            { key: 'msg', header: 'Message', render: (n) => <span className="small text-secondary">{n.message}</span> },
+            { key: 'time', header: 'Time', render: (n) => <span className="small text-secondary">{new Date(n.createdAt).toLocaleString()}</span> },
+          ]}
+          emptyTitle="No Department Notifications"
+          emptyMessage="Incoming assignments, completion submissions, and escalations appear here."
+        />
       ) : ['incoming-reports', 'unassigned-issues', 'worker-assignment'].includes(section) ? (
         <DataTable
           data={unassigned}

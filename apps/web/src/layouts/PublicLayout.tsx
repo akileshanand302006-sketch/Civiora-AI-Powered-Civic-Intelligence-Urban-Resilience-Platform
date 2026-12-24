@@ -8,7 +8,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { PublicNavbar } from './PublicNavbar';
 import { PublicFooter } from './PublicFooter';
 import { AtmosphericCanvas } from '../design-system/environment/AtmosphericCanvas';
-import { GlassDock } from '../design-system/components/GlassDock';
+import { FloatingAIDock } from '../components/intelligence/FloatingAIDock';
 import { GlassCommandBar } from '../design-system/components/GlassCommandBar';
 import { AuthGateModal } from '../components/guards/AuthGateModal';
 import { LocationSwitcherModal } from '../components/location/LocationSwitcherModal';
@@ -73,8 +73,8 @@ export const PublicLayout: React.FC = () => {
         <Outlet />
       </main>
 
-      {/* ── Layer 8: Spatial Floating Dock Navigation ───────── */}
-      {!isFullScreenMap && <GlassDock />}
+      {/* ── Layer 8: Siri-Inspired Liquid Glass AI Operations Dock */}
+      <FloatingAIDock />
 
       {/* ── Layer 9: Premium Civiora Spatial Footer ─────────── */}
       {!isFullScreenMap && <PublicFooter />}

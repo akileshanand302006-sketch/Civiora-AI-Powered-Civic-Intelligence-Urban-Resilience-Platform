@@ -1,18 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RoleDashboardLayout } from '../components/layout/RoleDashboardLayout';
 import { MetricGrid } from '../components/shared/AnalyticsWidgets';
+import { RoleQuickActionsBar } from '../components/shared/RoleQuickActionsBar';
 import { DataTable, type DataColumn } from '../components/shared/DataTable';
 import { StatusBadge } from '../components/shared/StatusBadge';
+import { useDashboardSection } from '../hooks/useDashboardSection';
 import { api } from '../services/api';
 import { GlassSurface, GlassButton } from '../design-system/components';
 import { PillNav } from '../components/reactbits';
 import { IntelligenceReportsCentre } from '../components/reports/IntelligenceReportsCentre';
 
 export const SecurityAuditorDashboard: React.FC = () => {
-  const [section, setSection] = useState('security-overview');
+  const [section, setSection] = useDashboardSection('security-overview');
   const [logs, setLogs] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
+  const [dashMetrics, setDashMetrics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [actionFilter, setActionFilter] = useState('');
 
@@ -20,14 +23,16 @@ export const SecurityAuditorDashboard: React.FC = () => {
     setLoading(true);
     try {
       const qs = actionFilter ? `&action=${encodeURIComponent(actionFilter)}` : '';
-      const [logRes, evRes, sumRes] = await Promise.allSettled([
+      const [logRes, evRes, sumRes, dashRes] = await Promise.allSettled([
         api.get(`/security/audit-logs?limit=100${qs}`),
         api.get('/security/events'),
         api.get('/security/summary'),
+        api.get('/auditor/dashboard'),
       ]);
       if (logRes.status === 'fulfilled') setLogs(logRes.value.data?.data || []);
       if (evRes.status === 'fulfilled') setEvents(evRes.value.data?.data || []);
       if (sumRes.status === 'fulfilled') setSummary(sumRes.value.data?.data);
+      if (dashRes.status === 'fulfilled') setDashMetrics(dashRes.value.data?.data?.metrics || null);
     } finally {
       setLoading(false);
     }
@@ -90,7 +95,7 @@ export const SecurityAuditorDashboard: React.FC = () => {
 
   return (
     <RoleDashboardLayout
-      title="Independent Security Audit Center"
+      title="Security & Compliance Centre"
       subtitle="Read-Only Append-Only Audit Ledger, Privilege Tracking & Threat Telemetry"
       activeSection={section}
       onSelectSection={setSection}
@@ -105,21 +110,34 @@ export const SecurityAuditorDashboard: React.FC = () => {
         </div>
       }
     >
+      <RoleQuickActionsBar
+        actions={[
+          { id: 'aud-logs', label: 'Audit Explorer', icon: 'bi-search', variant: 'primary', onClick: () => setSection('audit-explorer') },
+          { id: 'aud-perm', label: 'Role Changes', icon: 'bi-key', variant: 'ice', onClick: () => setSection('role-permission-history') },
+          { id: 'aud-sec', label: 'Threat Events', icon: 'bi-shield-exclamation', variant: 'secondary', onClick: () => setSection('suspicious-activity') },
+          { id: 'aud-exp', label: 'Compliance Reports', icon: 'bi-file-earmark-spreadsheet', variant: 'secondary', onClick: () => setSection('export-audit') },
+        ]}
+        aiPrompts={[
+          'Show recent permission changes',
+          'Summarize authentication & forbidden access attempts',
+        ]}
+      />
+
       <GlassSurface tier="soft" depth="flat" className="p-2 px-3 mb-3 small text-info d-inline-flex align-items-center gap-2" style={{ borderRadius: '999px', width: 'auto' }}>
         <i className="bi bi-lock-fill" />
-        Read-Only Compliance Scope: Operational mutations and log deletions are strictly disabled.
+        Read-Only Compliance Scope: Operational mutations, user edits, and log deletions are strictly disabled.
       </GlassSurface>
 
       <MetricGrid
         items={[
-          { label: 'Events (24h)', value: summary?.totalEvents24h ?? events.length, icon: 'bi-shield-exclamation', accent: '#7DB2FF' },
-          { label: 'Failed Logins (24h)', value: summary?.failedLogins24h ?? 0, icon: 'bi-key-fill', accent: '#FF9F0A' },
-          { label: 'Forbidden Hits (24h)', value: summary?.forbiddenAccess24h ?? 0, icon: 'bi-slash-circle', accent: '#FF453A' },
-          { label: 'Role/Perm Changes (7d)', value: summary?.roleChanges7d ?? 0, icon: 'bi-person-badge', accent: '#3B82F6' },
+          { label: 'Total Audit Events', value: dashMetrics?.totalAuditEvents ?? summary?.totalEvents24h ?? events.length, icon: 'bi-shield-exclamation', accent: '#7DB2FF' },
+          { label: 'Failed Logins', value: dashMetrics?.failedLogins ?? summary?.failedLogins24h ?? 0, icon: 'bi-key-fill', accent: '#FF9F0A' },
+          { label: 'Forbidden Hits', value: dashMetrics?.forbiddenAttempts ?? summary?.forbiddenAccess24h ?? 0, icon: 'bi-slash-circle', accent: '#FF453A' },
+          { label: 'Role/Perm Changes', value: dashMetrics?.permissionChanges ?? summary?.roleChanges7d ?? 0, icon: 'bi-person-badge', accent: '#3B82F6' },
         ]}
       />
 
-      {section === 'export-audit' ? (
+      {section === 'export-audit' || section === 'export-records' ? (
         <div className="d-flex flex-column gap-3">
           <GlassSurface tier="medium" depth="subtle" glow className="p-4" style={{ borderRadius: '20px' }}>
             <h5 className="fw-bold mb-2">Quick Compliance Log Snapshot</h5>
@@ -137,7 +155,7 @@ export const SecurityAuditorDashboard: React.FC = () => {
           </GlassSurface>
           <IntelligenceReportsCentre defaultType="audit_security" />
         </div>
-      ) : section === 'auth-security-events' ? (
+      ) : section === 'auth-security-events' || section === 'suspicious-activity' ? (
         <DataTable
           data={events}
           keyExtractor={(e) => e.id || e._id}

@@ -4,8 +4,12 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { PERMISSIONS, ROLES } from '@civicpulse/shared';
 import { GlassSurface } from './GlassSurface';
 import { useThemeStore } from '../../stores/themeStore';
+import { useAuthStore } from '../../stores/authStore';
+import { usePermissions } from '../../auth/PermissionProvider';
+import { getDashboardPathForRole } from '../../config/navigation/navigationResolver';
 
 export interface CommandItem {
   id: string;
@@ -22,48 +26,76 @@ export const GlassCommandBar: React.FC = () => {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
+  const { isAuthenticated, user } = useAuthStore();
+  const { role, hasPermission } = usePermissions();
+  const dashboardPath = getDashboardPathForRole(role || user?.role);
 
   const commands: CommandItem[] = [
-    {
-      id: 'cmd-report',
-      title: 'Report New Incident',
-      category: 'Citizen Services',
-      icon: 'megaphone-fill',
-      shortcut: 'R',
-      action: () => navigate('/report'),
-    },
-    {
-      id: 'cmd-map',
-      title: 'Open 3D Digital Twin & Live Map',
-      category: 'Intelligence',
-      icon: 'box-seam',
-      shortcut: 'M',
-      action: () => navigate('/live-map'),
-    },
-    {
-      id: 'cmd-dash',
-      title: 'Go to Command Center Dashboard',
-      category: 'Navigation',
-      icon: 'speedometer2',
-      shortcut: 'D',
-      action: () => navigate('/dashboard'),
-    },
-    {
-      id: 'cmd-emergency',
-      title: 'Trigger Emergency Radar Filter',
-      category: 'Emergency',
-      icon: 'exclamation-triangle-fill',
-      shortcut: 'E',
-      action: () => navigate('/live-map?filter=emergency'),
-    },
-    {
-      id: 'cmd-signin',
-      title: 'Sign In to Staff Console',
-      category: 'Authentication',
-      icon: 'shield-lock-fill',
-      shortcut: 'L',
-      action: () => navigate('/login'),
-    },
+    ...(isAuthenticated && hasPermission(PERMISSIONS.REPORTS_CREATE)
+      ? [
+          {
+            id: 'cmd-report',
+            title: 'Report New Incident',
+            category: 'Citizen Services',
+            icon: 'megaphone-fill',
+            shortcut: 'R',
+            action: () => navigate('/report'),
+          },
+        ]
+      : []),
+    ...(!isAuthenticated || (role !== ROLES.SECURITY_AUDITOR && role !== ROLES.MODERATOR)
+      ? [
+          {
+            id: 'cmd-map',
+            title: 'Open Live Municipal Map',
+            category: 'Intelligence',
+            icon: 'map',
+            shortcut: 'M',
+            action: () => navigate('/live-map'),
+          },
+        ]
+      : []),
+    ...(isAuthenticated
+      ? [
+          {
+            id: 'cmd-intelligence',
+            title: 'Open Civiora Intelligence Workspace',
+            category: 'AI Operations',
+            icon: 'stars',
+            shortcut: 'I',
+            action: () => navigate('/intelligence'),
+          },
+          {
+            id: 'cmd-dash',
+            title: 'Go to Role Workspace',
+            category: 'Navigation',
+            icon: 'speedometer2',
+            shortcut: 'D',
+            action: () => navigate(dashboardPath),
+          },
+        ]
+      : [
+          {
+            id: 'cmd-signin',
+            title: 'Sign In to Workspace',
+            category: 'Authentication',
+            icon: 'shield-lock-fill',
+            shortcut: 'L',
+            action: () => navigate('/login'),
+          },
+        ]),
+    ...(isAuthenticated && hasPermission(PERMISSIONS.EMERGENCY_MANAGE)
+      ? [
+          {
+            id: 'cmd-emergency',
+            title: 'Trigger Emergency Radar Filter',
+            category: 'Emergency',
+            icon: 'exclamation-triangle-fill',
+            shortcut: 'E',
+            action: () => navigate('/live-map?filter=emergency'),
+          },
+        ]
+      : []),
     {
       id: 'cmd-theme',
       title: 'Toggle Spatial Dark/Light Theme',

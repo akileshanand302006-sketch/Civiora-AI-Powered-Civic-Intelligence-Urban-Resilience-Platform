@@ -7,6 +7,12 @@ import { describe, it, expect } from 'vitest';
 import { PERMISSIONS, ROLE_PERMISSIONS, resolveEffectivePermissions } from '../config/permissions';
 import { ALL_ROLES } from '../config/roles';
 import { buildAuthorizedNavigation, ROLE_NAVIGATION_CONFIG } from '../config/roleNavigation';
+import {
+  ROLE_DASHBOARD_PATHS,
+  getDashboardPathForRole,
+  resolveRoleSidebarNav,
+  resolveTopNavbarLinks,
+} from '../config/navigation/navigationResolver';
 import { buildFallbackRoleList, formatApiError } from '../components/auth/RoleSelectorGrid';
 
 describe('Role-Based UI Navigation & Feature Visibility Matrix', () => {
@@ -112,5 +118,39 @@ describe('Role-Based UI Navigation & Feature Visibility Matrix', () => {
       'Fallback',
     );
     expect(formatted).toContain('password: Password must contain a number');
+  });
+
+  it('maps every role to a distinct dashboard route and filters top navbar destinations strictly by permission', () => {
+    expect(Object.keys(ROLE_DASHBOARD_PATHS).length).toBe(9);
+    expect(getDashboardPathForRole('SYSTEM_ADMIN')).toBe('/admin/dashboard');
+    expect(getDashboardPathForRole('TENANT_ADMIN')).toBe('/tenant/dashboard');
+    expect(getDashboardPathForRole('DEPARTMENT_MANAGER')).toBe('/manager/dashboard');
+    expect(getDashboardPathForRole('DEPARTMENT_OFFICER')).toBe('/officer/dashboard');
+    expect(getDashboardPathForRole('FIELD_WORKER')).toBe('/worker/dashboard');
+    expect(getDashboardPathForRole('CITIZEN')).toBe('/citizen/dashboard');
+    expect(getDashboardPathForRole('EMERGENCY_OPERATOR')).toBe('/emergency/dashboard');
+    expect(getDashboardPathForRole('MODERATOR')).toBe('/moderator/dashboard');
+    expect(getDashboardPathForRole('SECURITY_AUDITOR')).toBe('/auditor/dashboard');
+
+    // Security auditor never sees 'Report Issue' or 'Live Map' in top navbar
+    const auditorTopIds = resolveTopNavbarLinks(true, 'security_auditor', ROLE_PERMISSIONS.security_auditor).map((i) => i.id);
+    expect(auditorTopIds).not.toContain('report-issue');
+    expect(auditorTopIds).not.toContain('live-map');
+    expect(auditorTopIds).toContain('command-center');
+
+    // Moderator never sees 'Report Issue'
+    const modTopIds = resolveTopNavbarLinks(true, 'moderator', ROLE_PERMISSIONS.moderator).map((i) => i.id);
+    expect(modTopIds).not.toContain('report-issue');
+
+    // Citizen sees 'Report Issue' & 'Live Map' & their own /citizen/dashboard workspace
+    const citTop = resolveTopNavbarLinks(true, 'citizen', ROLE_PERMISSIONS.citizen);
+    expect(citTop.map((i) => i.id)).toContain('report-issue');
+    expect(citTop.find((i) => i.id === 'command-center')?.to).toBe('/citizen/dashboard');
+
+    // Every sidebar nav resolves exclusively items matching that role
+    for (const r of ALL_ROLES) {
+      const items = resolveRoleSidebarNav(r, ROLE_PERMISSIONS[r]);
+      expect(items.every((it) => it.allowedRoles.includes(r))).toBe(true);
+    }
   });
 });

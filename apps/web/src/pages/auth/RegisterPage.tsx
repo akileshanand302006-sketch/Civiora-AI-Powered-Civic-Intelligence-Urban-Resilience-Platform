@@ -7,6 +7,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ROLE_LABELS, type Role } from '@civicpulse/shared';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
+import { getDashboardPathForRole } from '../../config/navigation/navigationResolver';
 import { GlassSurface, GlassButton, GlassInput } from '../../design-system/components';
 import { useRoleAvailability } from '../../components/auth/useRoleAvailability';
 import { AnimatedContent, FadeContent } from '../../components/reactbits';
@@ -131,9 +132,13 @@ export const RegisterPage: React.FC = () => {
       if (data?.user && accessToken && refreshToken) {
         login(data.user, accessToken, refreshToken, true);
         setSuccess(`Account created as ${ROLE_LABELS[selectedRole]}! Launching workspace...`);
+        const roleDashboard = getDashboardPathForRole(data.user?.role);
         const hasLocation = Boolean(localStorage.getItem('cp_selected_location'));
         setTimeout(() => {
-          navigate(hasLocation ? '/dashboard' : '/setup-location', { replace: true });
+          navigate(
+            hasLocation ? roleDashboard : `/setup-location?redirect=${encodeURIComponent(roleDashboard)}`,
+            { replace: true },
+          );
         }, 700);
       } else {
         setSuccess(`Account created as ${ROLE_LABELS[selectedRole]}! Redirecting to sign in...`);

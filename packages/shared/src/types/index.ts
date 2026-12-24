@@ -8,3 +8,4 @@ export * from './notification';
 export * from './analytics';
 export * from './security';
 export * from './reportFormats';
+export * from './intelligence';

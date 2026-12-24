@@ -1,20 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { RoleDashboardLayout } from '../components/layout/RoleDashboardLayout';
 import { MetricGrid } from '../components/shared/AnalyticsWidgets';
+import { RoleQuickActionsBar } from '../components/shared/RoleQuickActionsBar';
 import { DataTable, type DataColumn } from '../components/shared/DataTable';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { ConfirmationDialog } from '../components/shared/ConfirmationDialog';
+import { IntelligenceReportsCentre } from '../components/reports/IntelligenceReportsCentre';
+import { useDashboardSection } from '../hooks/useDashboardSection';
 import { api } from '../services/api';
 import { useToastStore } from '../stores/toastStore';
 import { ElectricBorder } from '../components/reactbits';
 import { GlassSurface, GlassButton } from '../design-system/components';
 
 export const EmergencyOperatorDashboard: React.FC = () => {
+  const navigate = useNavigate();
   const toast = useToastStore();
-  const [section, setSection] = useState('emergency-overview');
+  const [section, setSection] = useDashboardSection('emergency-overview');
   const [incidents, setIncidents] = useState<any[]>([]);
   const [broadcasts, setBroadcasts] = useState<any[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [dashMetrics, setDashMetrics] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [coordTarget, setCoordTarget] = useState<any>(null);
@@ -26,9 +33,10 @@ export const EmergencyOperatorDashboard: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [emRes, statsRes] = await Promise.allSettled([
+      const [emRes, statsRes, dashRes] = await Promise.allSettled([
         api.get('/emergency/incidents'),
         api.get('/analytics/overview'),
+        api.get('/emergency/dashboard'),
       ]);
       if (emRes.status === 'fulfilled') {
         const d = emRes.value.data?.data || {};
@@ -37,6 +45,11 @@ export const EmergencyOperatorDashboard: React.FC = () => {
         setDepartments(d.departments || []);
       }
       if (statsRes.status === 'fulfilled') setAnalytics(statsRes.value.data?.data);
+      if (dashRes.status === 'fulfilled') {
+        const dd = dashRes.value.data?.data || {};
+        setDashMetrics(dd.metrics || null);
+        if (Array.isArray(dd.notifications)) setNotifications(dd.notifications);
+      }
     } finally {
       setLoading(false);
     }
@@ -104,20 +117,48 @@ export const EmergencyOperatorDashboard: React.FC = () => {
 
   return (
     <RoleDashboardLayout
-      title="Emergency Command & Coordination"
+      title="Emergency Response Centre"
+      subtitle="Critical Hazard Command, Cross-Department Dispatch & Alert Coordination"
       activeSection={section}
       onSelectSection={setSection}
     >
+      <RoleQuickActionsBar
+        actions={[
+          { id: 'em-map', label: 'Live Emergency Map', icon: 'bi-geo-alt-fill', variant: 'danger', onClick: () => navigate('/live-map?filter=emergency') },
+          { id: 'em-crit', label: 'Critical Queue', icon: 'bi-exclamation-triangle-fill', variant: 'primary', onClick: () => setSection('critical-incidents') },
+          { id: 'em-dept', label: 'Coordinate Dept', icon: 'bi-diagram-3', variant: 'ice', onClick: () => setSection('department-coordination') },
+          { id: 'em-rep', label: 'Emergency Report', icon: 'bi-file-earmark-arrow-down', variant: 'secondary', onClick: () => setSection('emergency-reports') },
+        ]}
+        aiPrompts={[
+          'Show all active critical incidents',
+          'Inspect high-risk emergency zones on the map',
+        ]}
+      />
+
       <MetricGrid
         items={[
-          { label: 'Active Emergencies', value: incidents.filter((i) => !['resolved', 'closed'].includes(i.status)).length, icon: 'bi-exclamation-triangle-fill', accent: '#FF453A' },
-          { label: 'Active Broadcasts', value: broadcasts.filter((b) => b.isActive).length, icon: 'bi-broadcast', accent: '#FF9F0A' },
+          { label: 'Active Critical', value: dashMetrics?.activeCritical ?? incidents.filter((i) => !['resolved', 'closed'].includes(i.status)).length, icon: 'bi-exclamation-triangle-fill', accent: '#FF453A' },
+          { label: 'Active Broadcasts', value: dashMetrics?.newAlerts ?? broadcasts.filter((b) => b.isActive).length, icon: 'bi-broadcast', accent: '#FF9F0A' },
           { label: 'Departments Ready', value: departments.length, icon: 'bi-diagram-3', accent: '#7DB2FF' },
           { label: 'Overdue Critical', value: s.overdueJobs ?? 0, icon: 'bi-alarm', accent: '#FF453A' },
         ]}
       />
 
-      {section === 'department-coordination' ? (
+      {section === 'emergency-reports' ? (
+        <IntelligenceReportsCentre defaultType="municipal_intelligence" />
+      ) : section === 'emergency-notifications' ? (
+        <DataTable
+          data={notifications}
+          keyExtractor={(n) => n.id || n._id}
+          columns={[
+            { key: 'title', header: 'Alert', render: (n) => <span className="small fw-semibold text-white">{n.title}</span> },
+            { key: 'msg', header: 'Details', render: (n) => <span className="small text-secondary">{n.message}</span> },
+            { key: 'time', header: 'Time', render: (n) => <span className="small text-secondary">{new Date(n.createdAt).toLocaleString()}</span> },
+          ]}
+          emptyTitle="No Emergency Alerts"
+          emptyMessage="Critical dispatch alerts and escalations appear here."
+        />
+      ) : section === 'department-coordination' ? (
         <div className="row g-3">
           {departments.map((d) => (
             <div key={d.id || d._id} className="col-md-6 col-xl-4">
@@ -138,11 +179,15 @@ export const EmergencyOperatorDashboard: React.FC = () => {
             data={
               section === 'critical-incidents'
                 ? incidents.filter((i) => i.priority === 'critical' && !['resolved', 'closed'].includes(i.status))
-                : section === 'active-responses'
-                  ? incidents.filter((i) => ['triaged', 'assigned', 'in_progress'].includes(i.status))
-                  : section === 'incident-history'
-                    ? incidents.filter((i) => ['resolved', 'closed'].includes(i.status))
-                    : incidents
+                : section === 'incident-triage'
+                  ? incidents.filter((i) => ['reported', 'verified'].includes(i.status))
+                  : section === 'escalation-centre'
+                    ? incidents.filter((i) => i.status === 'triaged' || i.isEmergency)
+                    : section === 'active-responses'
+                      ? incidents.filter((i) => ['triaged', 'assigned', 'in_progress'].includes(i.status))
+                      : section === 'incident-history'
+                        ? incidents.filter((i) => ['resolved', 'closed'].includes(i.status))
+                        : incidents
             }
             columns={cols}
             keyExtractor={(r) => r.id || r._id}

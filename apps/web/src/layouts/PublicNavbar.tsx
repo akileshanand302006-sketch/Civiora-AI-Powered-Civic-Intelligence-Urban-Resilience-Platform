@@ -10,6 +10,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useAuthStore } from '../stores/authStore';
 import { useLocationStore } from '../stores/locationStore';
 import { ROLE_LABELS } from '../config/roles';
+import { useRoleNavigation } from '../hooks/useRoleNavigation';
 import { GlassSurface, GlassButton } from '../design-system/components';
 import { PillNav } from '../components/reactbits';
 import { NotificationCenter } from '../components/shared/NotificationCenter';
@@ -38,17 +39,12 @@ export const PublicNavbar: React.FC = () => {
     setProfileMenuOpen(false);
   }, [location.pathname]);
 
-  const navLinks = [
-    { label: 'Overview', to: '/', icon: 'house-door' },
-    { label: 'Live Map', to: '/live-map', icon: 'map' },
-    { label: 'Report Issue', to: '/report', icon: 'megaphone', requiresAuth: true },
-    { label: 'Contact', to: '/contact', icon: 'envelope' },
-    { label: 'Command Center', to: '/dashboard', icon: 'speedometer2', requiresAuth: true },
-  ];
+  const { dashboardPath, topNavLinks: navLinks } = useRoleNavigation();
 
-  const matchedIndex = navLinks.findIndex((item) =>
-    item.to === '/' ? location.pathname === '/' : location.pathname.startsWith(item.to),
-  );
+  const matchedIndex = navLinks.findIndex((item) => {
+    const cleanTo = item.to.split('?')[0]!;
+    return cleanTo === '/' ? location.pathname === '/' : location.pathname.startsWith(cleanTo);
+  });
 
   const navigateItem = (link: (typeof navLinks)[number]) => {
     if (link.requiresAuth && !isAuthenticated) {
@@ -74,7 +70,7 @@ export const PublicNavbar: React.FC = () => {
         className="pointer-events-auto"
         style={{
           width: 'fit-content',
-          maxWidth: 'min(980px, calc(100vw - 20px))',
+          maxWidth: 'min(1060px, calc(100vw - 20px))',
           transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
@@ -241,10 +237,10 @@ export const PublicNavbar: React.FC = () => {
                         <button
                           type="button"
                           className="btn btn-sm btn-link text-light text-decoration-none w-100 text-start px-2 py-1 d-flex align-items-center gap-2"
-                          onClick={() => navigate('/dashboard')}
+                          onClick={() => navigate(dashboardPath)}
                         >
                           <i className="bi bi-speedometer2 text-info" />
-                          <span>Command Center</span>
+                          <span>My Workspace</span>
                         </button>
                         <button
                           type="button"

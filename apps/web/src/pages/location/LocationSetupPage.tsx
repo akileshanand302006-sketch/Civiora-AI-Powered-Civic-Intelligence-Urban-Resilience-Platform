@@ -6,6 +6,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLocationStore, type CivicLocation, DEFAULT_CIVIC_LOCATION } from '../../stores/locationStore';
+import { useAuthStore } from '../../stores/authStore';
+import { getDashboardPathForRole } from '../../config/navigation/navigationResolver';
 import { getCurrentBrowserPosition, reverseGeocode } from '../../services/googleMapsService';
 import { GoogleMapView } from '../../components/map/GoogleMapView';
 import { GlassSurface, GlassButton, GlassCard } from '../../design-system/components';
@@ -15,7 +17,10 @@ import { api } from '../../services/api';
 export const LocationSetupPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const redirectTarget = searchParams.get('redirect') || '/dashboard';
+  const authUser = useAuthStore((s) => s.user);
+  const rawRedirect = searchParams.get('redirect');
+  const redirectTarget =
+    rawRedirect && rawRedirect !== '/dashboard' ? rawRedirect : getDashboardPathForRole(authUser?.role);
 
   const {
     selectedLocation,

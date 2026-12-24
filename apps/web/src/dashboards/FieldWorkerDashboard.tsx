@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RoleDashboardLayout } from '../components/layout/RoleDashboardLayout';
 import { MetricGrid } from '../components/shared/AnalyticsWidgets';
+import { RoleQuickActionsBar } from '../components/shared/RoleQuickActionsBar';
 import { StatusBadge } from '../components/shared/StatusBadge';
 import { ConfirmationDialog } from '../components/shared/ConfirmationDialog';
 import { AuthenticatedEvidenceImage } from '../components/shared/AuthenticatedEvidenceImage';
+import { useDashboardSection } from '../hooks/useDashboardSection';
 import { api } from '../services/api';
 import { useAuthStore } from '../stores/authStore';
 import { useToastStore } from '../stores/toastStore';
@@ -19,7 +21,9 @@ type ActionDialogState =
 export const FieldWorkerDashboard: React.FC = () => {
   const { user, updateUser } = useAuthStore();
   const toast = useToastStore();
-  const [section, setSection] = useState('worker-overview');
+  const [section, setSection] = useDashboardSection('worker-overview');
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [dashMetrics, setDashMetrics] = useState<any>(null);
   const [jobs, setJobs] = useState<any[]>([]);
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -77,13 +81,25 @@ export const FieldWorkerDashboard: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    const goOn = () => setIsOnline(true);
+    const goOff = () => setIsOnline(false);
+    window.addEventListener('online', goOn);
+    window.addEventListener('offline', goOff);
+    return () => {
+      window.removeEventListener('online', goOn);
+      window.removeEventListener('offline', goOff);
+    };
+  }, []);
+
   const loadJobs = useCallback(async () => {
     setLoading(true);
     try {
-      const [jobsRes, statsRes, notifRes] = await Promise.allSettled([
+      const [jobsRes, statsRes, notifRes, dashRes] = await Promise.allSettled([
         api.get('/worker/jobs'),
         api.get('/analytics/overview'),
         api.get('/notifications'),
+        api.get('/worker/dashboard'),
       ]);
       if (jobsRes.status === 'fulfilled') {
         const list = jobsRes.value.data?.data || [];
@@ -95,6 +111,7 @@ export const FieldWorkerDashboard: React.FC = () => {
         }
       }
       if (statsRes.status === 'fulfilled') setAnalytics(statsRes.value.data?.data);
+      if (dashRes.status === 'fulfilled') setDashMetrics(dashRes.value.data?.data?.metrics || null);
       if (notifRes.status === 'fulfilled') {
         const rawNotifs = notifRes.value.data?.data;
         setNotifications(Array.isArray(rawNotifs) ? rawNotifs : rawNotifs?.notifications || []);
@@ -257,6 +274,13 @@ export const FieldWorkerDashboard: React.FC = () => {
       badges={counts}
       headerRight={
         <div className="d-flex flex-wrap align-items-center gap-2">
+          <span
+            className={`badge rounded-pill px-2 py-1 ${isOnline ? 'bg-success bg-opacity-25 text-success' : 'bg-danger bg-opacity-25 text-danger'}`}
+            style={{ fontSize: '0.72rem' }}
+          >
+            <i className={`bi ${isOnline ? 'bi-wifi' : 'bi-wifi-off'} me-1`} />
+            {isOnline ? 'Online' : 'Offline Mode'}
+          </span>
           <LocationAccuracyBadge reading={liveLocationState.location} status={liveLocationState.status} />
           <GlassButton
             type="button"
@@ -282,10 +306,23 @@ export const FieldWorkerDashboard: React.FC = () => {
         </div>
       }
     >
+      <RoleQuickActionsBar
+        actions={[
+          { id: 'wrk-new', label: 'New Assignments', icon: 'bi-bell-fill', variant: 'primary', onClick: () => setSection('new-assignments') },
+          { id: 'wrk-act', label: 'Active Work Session', icon: 'bi-play-circle', variant: 'success', onClick: () => setSection('in-progress') },
+          { id: 'wrk-sub', label: 'Submit Completion', icon: 'bi-check2-circle', variant: 'ice', onClick: () => setSection('pending-completion') },
+          { id: 'wrk-rew', label: 'Rework Requests', icon: 'bi-arrow-counterclockwise', variant: 'danger', onClick: () => setSection('rework-requests') },
+        ]}
+        aiPrompts={[
+          'What jobs are assigned to me right now?',
+          'Show my recent completed job history',
+        ]}
+      />
+
       <MetricGrid
         items={[
-          { label: 'New Assignments', value: counts.newAssignments, icon: 'bi-bell-fill', accent: '#7DB2FF' },
-          { label: 'Active Jobs', value: jobs.filter((j) => ['ACCEPTED', 'IN_PROGRESS'].includes(j.jobStatus)).length, icon: 'bi-play-circle', accent: '#3B82F6' },
+          { label: 'New Assignments', value: dashMetrics?.pendingAcceptance ?? counts.newAssignments, icon: 'bi-bell-fill', accent: '#7DB2FF' },
+          { label: 'Active Jobs', value: dashMetrics?.active ?? jobs.filter((j) => ['ACCEPTED', 'IN_PROGRESS'].includes(j.jobStatus)).length, icon: 'bi-play-circle', accent: '#3B82F6' },
           { label: 'Pending Approval', value: jobs.filter((j) => j.jobStatus === 'COMPLETION_SUBMITTED').length, icon: 'bi-hourglass-split', accent: '#FF9F0A' },
           { label: 'Rework Requests', value: counts.rework, icon: 'bi-arrow-repeat', accent: '#FF453A' },
           { label: 'Completed Jobs', value: jobs.filter((j) => j.jobStatus === 'APPROVED').length, icon: 'bi-check-circle-fill', accent: '#30D158' },

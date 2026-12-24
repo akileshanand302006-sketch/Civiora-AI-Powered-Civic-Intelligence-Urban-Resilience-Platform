@@ -34,7 +34,9 @@ import notificationRoutes from './modules/notifications/notification.routes.js';
 import enterpriseReportRoutes from './modules/reports/report.routes.js';
 import securityRoutes from './modules/security/security.routes.js';
 import aiRoutes from './modules/ai/ai.routes.js';
+import intelligenceRoutes from './modules/intelligence/routes/agent.routes.js';
 import contactRoutes from './modules/contact/contact.routes.js';
+import { buildRoleDashboardRouter } from './modules/dashboards/roleDashboard.routes.js';
 import { inngestHandler } from './inngest/index.js';
 
 const app = express();
@@ -62,7 +64,7 @@ app.use(helmet({
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
 app.use((_req, res, next) => {
-  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=(self)');
   next();
 });
 
@@ -127,6 +129,11 @@ app.use(`${apiPrefix}/locations`, locationRoutes);
 // Operations, Work Orders & SLA Policies
 app.use(`${apiPrefix}/operations`, operationsRoutes);
 
+// Dedicated Role-Scoped Dashboard Summary Endpoints (/api/<role>/dashboard & /api/v1/<role>/dashboard)
+const roleDashboardRouter = buildRoleDashboardRouter();
+app.use('/api', roleDashboardRouter);
+app.use(apiPrefix, roleDashboardRouter);
+
 // Dedicated Role-Scoped Manager & Worker Lifecycles (Part 6 & Part 7)
 app.use('/api/manager', managerRoutes);
 app.use(`${apiPrefix}/manager`, managerRoutes);
@@ -148,6 +155,10 @@ app.use(`${apiPrefix}/security`, securityRoutes);
 
 // AI Intelligence Engine (YOLO11, PaddleOCR, Qwen2.5-VL, CLIP, YOLO11-seg)
 app.use(`${apiPrefix}/ai`, aiRoutes);
+
+// Civiora Autonomous AI Operations Agent (LangGraph + Tools + Approvals + Voice)
+app.use(`${apiPrefix}/intelligence`, intelligenceRoutes);
+app.use('/api/intelligence', intelligenceRoutes);
 
 // Contact Center & Inquiries
 app.use(`${apiPrefix}/contact`, contactRoutes);

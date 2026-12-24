@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
+import { getDashboardPathForRole } from '../../config/navigation/navigationResolver';
 import { GlassPanel, GlassInput, GlassButton } from '../../design-system/components';
 
 export const MfaVerifyPage: React.FC = () => {
@@ -26,7 +27,7 @@ export const MfaVerifyPage: React.FC = () => {
       const res = await api.post('/auth/mfa/verify', { mfaToken, code: code.trim() });
       const d = res.data?.data;
       login(d.user, d.accessToken, d.refreshToken);
-      navigate('/dashboard', { replace: true });
+      navigate(getDashboardPathForRole(d.user?.role), { replace: true });
     } catch (err: any) {
       setError(err?.response?.data?.error?.message || 'Invalid MFA verification code.');
       setLoading(false);

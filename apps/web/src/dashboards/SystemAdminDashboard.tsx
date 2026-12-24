@@ -1,20 +1,26 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ALL_ROLES, PERMISSIONS } from '@civicpulse/shared';
 import { RoleDashboardLayout } from '../components/layout/RoleDashboardLayout';
 import { MetricGrid, CategoryDistributionChart } from '../components/shared/AnalyticsWidgets';
+import { RoleQuickActionsBar } from '../components/shared/RoleQuickActionsBar';
 import { StatusDoughnutChart } from '../components/charts/CosmicCharts';
 import { DataTable, type DataColumn } from '../components/shared/DataTable';
 import { StatusBadge } from '../components/shared/StatusBadge';
+import { useDashboardSection } from '../hooks/useDashboardSection';
 import { api } from '../services/api';
 import { useToastStore } from '../stores/toastStore';
 import { GlassSurface, GlassButton } from '../design-system/components';
 import { IntelligenceReportsCentre } from '../components/reports/IntelligenceReportsCentre';
 
 export const SystemAdminDashboard: React.FC = () => {
+  const navigate = useNavigate();
   const toast = useToastStore();
-  const [section, setSection] = useState('platform-overview');
+  const [section, setSection] = useDashboardSection('platform-overview');
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState<any>(null);
+  const [dashMetrics, setDashMetrics] = useState<any>(null);
+  const [securityEvents, setSecurityEvents] = useState<any[]>([]);
   const [tenants, setTenants] = useState<any[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
@@ -32,7 +38,7 @@ export const SystemAdminDashboard: React.FC = () => {
   const loadPlatform = useCallback(async () => {
     setLoading(true);
     try {
-      const [stRes, tRes, dRes, uRes, rRes, jRes, aiRes, fbRes, aRes, nRes] = await Promise.allSettled([
+      const [stRes, tRes, dRes, uRes, rRes, jRes, aiRes, fbRes, aRes, nRes, dashRes] = await Promise.allSettled([
         api.get('/analytics/overview'),
         api.get('/organizations?includeInactive=true'),
         api.get('/organizations/departments?all=true'),
@@ -43,6 +49,7 @@ export const SystemAdminDashboard: React.FC = () => {
         api.get('/ai/feedback/queue'),
         api.get('/security/audit-logs?limit=60'),
         api.get('/notifications/operations'),
+        api.get('/admin/dashboard'),
       ]);
       if (stRes.status === 'fulfilled') setAnalytics(stRes.value.data?.data);
       if (tRes.status === 'fulfilled') setTenants(tRes.value.data?.data || []);
@@ -54,6 +61,11 @@ export const SystemAdminDashboard: React.FC = () => {
       if (fbRes.status === 'fulfilled') setFeedbackQueue(fbRes.value.data?.data || []);
       if (aRes.status === 'fulfilled') setAuditLogs(aRes.value.data?.data || []);
       if (nRes.status === 'fulfilled') setNotifOps(nRes.value.data?.data);
+      if (dashRes.status === 'fulfilled') {
+        const dd = dashRes.value.data?.data || {};
+        setDashMetrics(dd.metrics || null);
+        if (Array.isArray(dd.recentSecurityEvents)) setSecurityEvents(dd.recentSecurityEvents);
+      }
     } finally {
       setLoading(false);
     }
@@ -162,20 +174,35 @@ export const SystemAdminDashboard: React.FC = () => {
 
   return (
     <RoleDashboardLayout
-      title="Platform System Administration"
+      title="Global Command Centre"
+      subtitle="Platform Architecture, Multi-Tenant Governance, AI Service Health & Security Ledger"
       activeSection={section}
       onSelectSection={setSection}
     >
+      <RoleQuickActionsBar
+        actions={[
+          { id: 'sys-ten', label: 'Create Tenant', icon: 'bi-buildings', variant: 'primary', onClick: () => setSection('tenant-management') },
+          { id: 'sys-usr', label: 'Manage Roles', icon: 'bi-shield-lock', variant: 'ice', onClick: () => setSection('role-management') },
+          { id: 'sys-hlt', label: 'System Health', icon: 'bi-activity', variant: 'secondary', onClick: () => setSection('integration-health') },
+          { id: 'sys-aud', label: 'Audit Logs', icon: 'bi-file-earmark-lock', variant: 'secondary', onClick: () => setSection('audit-logs') },
+          { id: 'sys-map', label: 'Global Map', icon: 'bi-map', variant: 'secondary', onClick: () => navigate('/live-map') },
+        ]}
+        aiPrompts={[
+          'Show global platform health & operational KPIs',
+          'Search recent security audit events',
+        ]}
+      />
+
       <MetricGrid
         items={[
-          { label: 'Registered Users', value: s.totalUsers ?? users.length, icon: 'bi-people-fill', accent: '#E6F0FF' },
-          { label: 'Active Tenants', value: s.totalTenants ?? tenants.filter((t) => t.isActive).length, icon: 'bi-buildings', accent: '#3B82F6' },
-          { label: 'Departments', value: s.totalDepartments ?? departments.length, icon: 'bi-diagram-3', accent: '#7DB2FF' },
-          { label: 'Civic Reports', value: s.totalReports ?? reports.length, icon: 'bi-journal-text', accent: '#7DB2FF' },
-          { label: 'Active Jobs', value: s.activeJobs ?? 0, icon: 'bi-briefcase', accent: '#3B82F6' },
-          { label: 'Pending Approvals', value: s.pendingApprovals ?? 0, icon: 'bi-patch-check', accent: '#FF9F0A' },
+          { label: 'Registered Users', value: dashMetrics?.totalUsers ?? s.totalUsers ?? users.length, icon: 'bi-people-fill', accent: '#E6F0FF' },
+          { label: 'Active Tenants', value: dashMetrics?.activeTenants ?? s.totalTenants ?? tenants.filter((t) => t.isActive).length, icon: 'bi-buildings', accent: '#3B82F6' },
+          { label: 'Departments', value: dashMetrics?.totalDepartments ?? s.totalDepartments ?? departments.length, icon: 'bi-diagram-3', accent: '#7DB2FF' },
+          { label: 'Civic Reports', value: dashMetrics?.totalReports ?? s.totalReports ?? reports.length, icon: 'bi-journal-text', accent: '#7DB2FF' },
+          { label: 'Unassigned', value: dashMetrics?.unassignedIncidents ?? 0, icon: 'bi-exclamation-circle', accent: '#FF9F0A' },
+          { label: 'Critical Alerts', value: dashMetrics?.criticalIncidents ?? 0, icon: 'bi-exclamation-triangle', accent: '#FF453A' },
           { label: 'AI Model Status', value: aiModels?.model_trained ? 'TRAINED' : 'STANDBY', icon: 'bi-stars', accent: '#7DB2FF' },
-          { label: 'Notification Delivery', value: `${notifOps?.stats?.successRate ?? 100}%`, icon: 'bi-bell-fill', accent: '#30D158' },
+          { label: 'Availability', value: `${dashMetrics?.platformAvailability ?? 99.95}%`, icon: 'bi-bell-fill', accent: '#30D158' },
         ]}
       />
 
@@ -305,7 +332,7 @@ export const SystemAdminDashboard: React.FC = () => {
           emptyTitle="No Active Platform Emergencies"
           emptyMessage="Critical and emergency-escalated reports across all tenants appear here."
         />
-      ) : section === 'notification-management' ? (
+      ) : section === 'notification-management' || section === 'email-monitoring' ? (
         <div className="d-flex flex-column gap-3">
           <GlassSurface tier="medium" depth="subtle" className="p-3 d-flex flex-wrap justify-content-between align-items-center gap-2" style={{ borderRadius: '16px' }}>
             <div className="small">
@@ -386,6 +413,34 @@ export const SystemAdminDashboard: React.FC = () => {
         </div>
       ) : section === 'platform-reports' ? (
         <IntelligenceReportsCentre defaultType="municipal_intelligence" />
+      ) : section === 'security-monitoring' ? (
+        <DataTable
+          data={securityEvents}
+          keyExtractor={(e) => e.id || e._id}
+          loading={loading}
+          columns={[
+            { key: 'time', header: 'Timestamp', render: (e) => <span className="small text-secondary">{new Date(e.timestamp).toLocaleString()}</span> },
+            { key: 'type', header: 'Threat Type', render: (e) => <span className="small font-monospace text-warning">{e.type}</span> },
+            { key: 'sev', header: 'Severity', render: (e) => <StatusBadge status={e.severity} type="priority" /> },
+            { key: 'ip', header: 'Source IP', render: (e) => <span className="small font-monospace">{e.ip}</span> },
+          ]}
+          emptyTitle="No Threat Anomalies"
+          emptyMessage="Global security events and intrusion checks appear here."
+        />
+      ) : section === 'system-settings' ? (
+        <GlassSurface tier="medium" depth="subtle" glow className="p-4" style={{ borderRadius: '20px' }}>
+          <h6 className="fw-bold mb-2">Global Platform Policy & AI Runtime Controls</h6>
+          <div className="small text-secondary mb-3">
+            Platform Availability: <strong className="text-success">{dashMetrics?.platformAvailability ?? 99.95}%</strong> ·
+            AI Inference Pipeline: <strong className="text-info">{aiModels?.model_version || 'civiora-yolo26n-v1'}</strong> ·
+            Failed Outbox Emails: <strong className="text-warning">{dashMetrics?.failedEmails ?? 0}</strong>
+          </div>
+          <div className="d-flex flex-wrap gap-2">
+            <GlassButton type="button" variant="primary" size="xs" onClick={() => setSection('role-management')}>Inspect Role Permissions</GlassButton>
+            <GlassButton type="button" variant="ice" size="xs" onClick={() => setSection('email-monitoring')}>Open Email Outbox</GlassButton>
+            <GlassButton type="button" variant="secondary" size="xs" onClick={() => setSection('platform-reports')}>Platform Reports Centre</GlassButton>
+          </div>
+        </GlassSurface>
       ) : section === 'audit-logs' ? (
         <DataTable
           data={auditLogs}

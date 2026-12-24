@@ -66,6 +66,17 @@ const envSchema = z.object({
   AI_SERVICE_URL: z.string().url().default('http://localhost:8000'),
   AI_SERVICE_KEY: z.string().default('dev-ai-service-key'),
 
+  // Civiora AI Operations Agent (Optional Cloud LLM + LiveKit Voice)
+  AI_AGENT_PROVIDER: z.enum(['auto', 'gemini', 'openai', 'deterministic']).default('auto'),
+  GEMINI_API_KEY: z.string().default(''),
+  GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
+  OPENAI_API_KEY: z.string().default(''),
+  OPENAI_MODEL: z.string().default('gpt-4o-mini'),
+  AI_AGENT_TIMEOUT_MS: z.coerce.number().default(18000),
+  LIVEKIT_URL: z.string().default(''),
+  LIVEKIT_API_KEY: z.string().default(''),
+  LIVEKIT_API_SECRET: z.string().default(''),
+
   // Email & Resend Delivery Provider
   EMAIL_PROVIDER: z.enum(['resend', 'sendgrid', 'console']).default('resend'),
   EMAIL_API_KEY: z.string().default(''),

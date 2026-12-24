@@ -4,6 +4,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { useLocationStore } from '../../stores/locationStore';
 import { ROLE_ACCENTS, ROLE_LABELS } from '../../config/roles';
+import { getDashboardPathForRole } from '../../config/navigation/navigationResolver';
 import { NotificationCenter } from '../shared/NotificationCenter';
 import { api } from '../../services/api';
 import { useToastStore } from '../../stores/toastStore';
@@ -76,7 +77,7 @@ export const Header: React.FC<HeaderProps> = ({
             <Breadcrumbs
               items={[
                 { label: 'Overview', to: '/' },
-                { label: ROLE_LABELS[user.role], to: '/dashboard' },
+                { label: ROLE_LABELS[user.role], to: getDashboardPathForRole(user.role) },
                 ...(activeSectionLabel ? [{ label: activeSectionLabel }] : [{ label: title }]),
               ]}
             />

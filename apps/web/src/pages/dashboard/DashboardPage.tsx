@@ -1,7 +1,6 @@
 import React from 'react';
 import { useAuthStore, type AuthUser } from '../../stores/authStore';
 import { normalizeRole } from '../../config/roles';
-import { AccessDenied } from '../../components/security/AccessDenied';
 import { SystemAdminDashboard } from '../../dashboards/SystemAdminDashboard';
 import { TenantAdminDashboard } from '../../dashboards/TenantAdminDashboard';
 import { DepartmentManagerDashboard } from '../../dashboards/DepartmentManagerDashboard';
@@ -11,11 +10,12 @@ import { CitizenDashboard } from '../../dashboards/CitizenDashboard';
 import { EmergencyOperatorDashboard } from '../../dashboards/EmergencyOperatorDashboard';
 import { ModeratorDashboard } from '../../dashboards/ModeratorDashboard';
 import { SecurityAuditorDashboard } from '../../dashboards/SecurityAuditorDashboard';
+import { Navigate } from 'react-router-dom';
 
 export const DashboardPage: React.FC = () => {
   const user = useAuthStore((s: { user: AuthUser | null }) => s.user);
   if (!user) {
-    return <AccessDenied title="Session Required" message="Sign in to view your Civiora role dashboard." />;
+    return <Navigate to="/login" replace />;
   }
 
   const role = normalizeRole(user.role);
@@ -39,6 +39,6 @@ export const DashboardPage: React.FC = () => {
     case 'security_auditor':
       return <SecurityAuditorDashboard />;
     default:
-      return <AccessDenied requiredDetail={`Unrecognized role: ${String(user.role)}`} />;
+      return <CitizenDashboard />;
   }
 };
