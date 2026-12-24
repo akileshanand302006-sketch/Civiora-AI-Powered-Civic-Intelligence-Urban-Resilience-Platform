@@ -44,6 +44,7 @@ export const LiveCityMapPage: React.FC = () => {
   const [layerAssets, setLayerAssets] = useState(isAuthenticated);
   const [layerWorkers, setLayerWorkers] = useState(canViewLiveWorkers);
   const [layerHeatmap, setLayerHeatmap] = useState(false);
+  const [enable3DTilt, setEnable3DTilt] = useState(false);
   const [showCuriPanel, setShowCuriPanel] = useState(false);
 
   const [selectedIncident, setSelectedIncident] = useState<any | null>(null);
@@ -272,6 +273,24 @@ export const LiveCityMapPage: React.FC = () => {
               : []
           }
           heatmapPoints={layerHeatmap ? heatmapPoints : []}
+          assetCorridors={
+            layerAssets
+              ? assets
+                  .filter((a) => a.geometry?.type === 'LineString' && Array.isArray(a.geometry?.coordinates))
+                  .map((a) => ({
+                    id: a.id || a._id,
+                    name: a.name,
+                    riskLevel: a.riskLevel || 'LOW',
+                    path: (a.geometry.coordinates as number[][])
+                      .filter((pt) => Array.isArray(pt) && typeof pt[0] === 'number' && typeof pt[1] === 'number')
+                      .map((pt) => ({
+                        lat: pt[1] as number,
+                        lng: pt[0] as number,
+                      })),
+                  }))
+              : []
+          }
+          enable3DTilt={enable3DTilt}
         />
       </div>
 
@@ -347,6 +366,14 @@ export const LiveCityMapPage: React.FC = () => {
               onClick={() => setLayerHeatmap((v) => !v)}
             >
               Heatmap
+            </GlassButton>
+            <GlassButton
+              type="button"
+              size="xs"
+              variant={enable3DTilt ? 'primary' : 'ghost'}
+              onClick={() => setEnable3DTilt((v) => !v)}
+            >
+              3D Twin
             </GlassButton>
             {isAuthenticated && (
               <GlassButton

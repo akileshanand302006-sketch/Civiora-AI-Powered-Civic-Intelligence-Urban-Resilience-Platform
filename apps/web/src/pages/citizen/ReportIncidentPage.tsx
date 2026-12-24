@@ -33,6 +33,7 @@ import {
   type DetectionOverlayBox,
   type SegmentationOverlayMask,
 } from '../../components/ai/AIDetectionCard';
+import { VoiceCivicAssistantCard } from '../../components/voice/VoiceCivicAssistantCard';
 import { downloadReportFile } from '../../utils/downloadReport';
 import { toast } from '../../stores/toastStore';
 
@@ -890,6 +891,23 @@ export const ReportIncidentPage: React.FC = () => {
                     }}
                   />
                 </GlassSurface>
+              )}
+
+              {isAuthenticated && (
+                <VoiceCivicAssistantCard
+                  hasGps={hasExplicitLocationSelection}
+                  hasImage={Boolean(imagePreview)}
+                  gpsAddress={address}
+                  onApplyDraft={(draft) => {
+                    if (draft.category && draft.category !== 'other') {
+                      setUserConfirmedCategory(draft.category);
+                    }
+                    if (draft.title) setTitle(draft.title);
+                    if (draft.description) setDescription(draft.description);
+                    if (draft.isEmergencySuggested) setIsEmergency(true);
+                    toast.success('Voice Draft Applied', 'Review the populated fields and pinned location before submitting.');
+                  }}
+                />
               )}
 
               <form onSubmit={handleSubmit}>

@@ -21,6 +21,12 @@ import { AssetInspection, AssetMaintenanceHistory } from '../modules/locations/a
 import { WorkerLocation } from '../modules/locations/workerLocation.model.js';
 import { HotspotSnapshot } from '../modules/locations/hotspotSnapshot.model.js';
 import { ResilienceSnapshot } from '../modules/analytics/resilienceSnapshot.model.js';
+import { AnomalyRecord } from '../modules/analytics/anomaly.model.js';
+import { VoiceTranscription } from '../modules/voice/voiceTranscription.model.js';
+import {
+  PredictiveRiskForecast,
+  PreventiveMaintenanceItem,
+} from '../modules/predictions/predictiveModels.model.js';
 import { Assignment } from '../modules/operations/assignment.model.js';
 import { SLAPolicy } from '../modules/operations/sla.model.js';
 import { WorkerAvailability } from '../modules/operations/workerAvailability.model.js';
@@ -67,6 +73,10 @@ export const ALL_MODELS = [
   WorkerLocation,
   HotspotSnapshot,
   ResilienceSnapshot,
+  AnomalyRecord,
+  VoiceTranscription,
+  PredictiveRiskForecast,
+  PreventiveMaintenanceItem,
   Assignment,
   SLAPolicy,
   WorkerAvailability,

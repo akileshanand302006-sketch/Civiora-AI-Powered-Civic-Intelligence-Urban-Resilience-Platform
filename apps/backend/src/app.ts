@@ -28,6 +28,9 @@ import dispatchRoutes from './modules/operations/dispatch.routes.js';
 import infrastructureRoutes from './modules/locations/infrastructure.routes.js';
 import geospatialRoutes from './modules/locations/geospatial.routes.js';
 import resilienceRoutes from './modules/analytics/resilience.routes.js';
+import voiceRoutes from './modules/voice/voice.routes.js';
+import predictionsRoutes from './modules/predictions/predictions.routes.js';
+import intelligenceOpsRoutes from './modules/analytics/intelligenceOps.routes.js';
 import workerRoutes from './modules/operations/worker.routes.js';
 import {
   analyticsRouter,
@@ -151,6 +154,12 @@ app.use('/api/geospatial', geospatialRoutes);
 app.use(`${apiPrefix}/geospatial`, geospatialRoutes);
 app.use('/api/analytics/resilience-index', resilienceRoutes);
 app.use(`${apiPrefix}/analytics/resilience-index`, resilienceRoutes);
+app.use('/api/analytics', intelligenceOpsRoutes);
+app.use(`${apiPrefix}/analytics`, intelligenceOpsRoutes);
+app.use('/api/voice', voiceRoutes);
+app.use(`${apiPrefix}/voice`, voiceRoutes);
+app.use('/api/predictions', predictionsRoutes);
+app.use(`${apiPrefix}/predictions`, predictionsRoutes);
 app.use('/api/worker', workerRoutes);
 app.use(`${apiPrefix}/worker`, workerRoutes);
 

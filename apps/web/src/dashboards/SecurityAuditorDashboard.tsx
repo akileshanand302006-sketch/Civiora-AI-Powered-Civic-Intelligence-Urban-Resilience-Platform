@@ -9,6 +9,7 @@ import { api } from '../services/api';
 import { GlassSurface, GlassButton } from '../design-system/components';
 import { PillNav } from '../components/reactbits';
 import { IntelligenceReportsCentre } from '../components/reports/IntelligenceReportsCentre';
+import { UrbanIntelligencePanel } from '../components/analytics/UrbanIntelligencePanel';
 
 export const SecurityAuditorDashboard: React.FC = () => {
   const [section, setSection] = useDashboardSection('security-overview');
@@ -240,6 +241,8 @@ export const SecurityAuditorDashboard: React.FC = () => {
           />
         </>
       )}
+
+      <UrbanIntelligencePanel role="auditor" onRefreshDashboard={() => void loadAuditData()} />
     </RoleDashboardLayout>
   );
 };

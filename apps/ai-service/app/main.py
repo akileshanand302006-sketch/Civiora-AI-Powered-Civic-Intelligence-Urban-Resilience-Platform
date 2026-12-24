@@ -16,6 +16,7 @@ from app.api.routes import (
     vision_language,
     duplicates,
     segmentation,
+    voice,
     vision,
     nlp,
     risk,
@@ -66,6 +67,7 @@ app.include_router(ocr.router, prefix="/api/v1")
 app.include_router(vision_language.router, prefix="/api/v1")
 app.include_router(duplicates.router, prefix="/api/v1")
 app.include_router(segmentation.router, prefix="/api/v1")
+app.include_router(voice.router, prefix="/api/v1")
 
 # Mount root-level aliases for direct convenience (/ai/...)
 app.include_router(ai_analysis.router)

@@ -11,6 +11,7 @@ import { api } from '../services/api';
 import { useToastStore } from '../stores/toastStore';
 import { GlassSurface, GlassButton } from '../design-system/components';
 import { IntelligenceReportsCentre } from '../components/reports/IntelligenceReportsCentre';
+import { UrbanIntelligencePanel } from '../components/analytics/UrbanIntelligencePanel';
 
 const TENANT_ASSIGNABLE_ROLES = [
   'citizen',
@@ -399,6 +400,8 @@ export const TenantAdminDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      <UrbanIntelligencePanel role="tenant_admin" onRefreshDashboard={() => void loadTenant()} />
     </RoleDashboardLayout>
   );
 };

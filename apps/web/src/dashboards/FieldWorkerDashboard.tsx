@@ -13,6 +13,13 @@ import { GlassSurface, GlassButton } from '../design-system/components';
 import { useLiveLocation } from '../hooks/useLiveLocation';
 import { LocationAccuracyBadge } from '../components/location/LocationAccuracyBadge';
 import { IntelligenceReportsCentre } from '../components/reports/IntelligenceReportsCentre';
+import {
+  cacheWorkerJobsOffline,
+  enqueueOfflineJobMutation,
+  flushOfflineJobQueue,
+  listOfflineQueuedMutations,
+  readCachedWorkerJobs,
+} from '../services/offlineWorkQueue';
 
 type ActionDialogState =
   | { type: 'decline' | 'pause' | 'block'; job: any }
@@ -23,6 +30,8 @@ export const FieldWorkerDashboard: React.FC = () => {
   const toast = useToastStore();
   const [section, setSection] = useDashboardSection('worker-overview');
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [offlineQueueCount, setOfflineQueueCount] = useState(0);
+  const [syncingQueue, setSyncingQueue] = useState(false);
   const [dashMetrics, setDashMetrics] = useState<any>(null);
   const [jobs, setJobs] = useState<any[]>([]);
   const [analytics, setAnalytics] = useState<any>(null);
@@ -92,8 +101,29 @@ export const FieldWorkerDashboard: React.FC = () => {
     }
   };
 
+  const syncOfflineQueue = useCallback(async () => {
+    setSyncingQueue(true);
+    try {
+      const res = await flushOfflineJobQueue();
+      const remaining = await listOfflineQueuedMutations();
+      setOfflineQueueCount(remaining.length);
+      if (res.syncedCount > 0) {
+        toast.success('Offline Actions Synced', `${res.syncedCount} queued field update(s) revalidated and saved.`);
+      }
+      if (res.conflicts.length > 0) {
+        toast.warning('Sync Conflict Resolved', `${res.conflicts[0]?.actionLabel}: ${res.conflicts[0]?.error}`);
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  }, [toast]);
+
   useEffect(() => {
-    const goOn = () => setIsOnline(true);
+    void listOfflineQueuedMutations().then((items) => setOfflineQueueCount(items.length));
+    const goOn = () => {
+      setIsOnline(true);
+      void syncOfflineQueue();
+    };
     const goOff = () => setIsOnline(false);
     window.addEventListener('online', goOn);
     window.addEventListener('offline', goOff);
@@ -101,10 +131,11 @@ export const FieldWorkerDashboard: React.FC = () => {
       window.removeEventListener('online', goOn);
       window.removeEventListener('offline', goOff);
     };
-  }, []);
+  }, [syncOfflineQueue]);
 
   const loadJobs = useCallback(async () => {
     setLoading(true);
+    const cacheId = user?.id || 'worker';
     try {
       const [jobsRes, statsRes, notifRes, dashRes] = await Promise.allSettled([
         api.get('/worker/jobs'),
@@ -115,11 +146,15 @@ export const FieldWorkerDashboard: React.FC = () => {
       if (jobsRes.status === 'fulfilled') {
         const list = jobsRes.value.data?.data || [];
         setJobs(list);
+        void cacheWorkerJobsOffline(cacheId, list);
         const currentSelected = selectedJobRef.current;
         if (currentSelected) {
           const fresh = list.find((j: any) => (j.id || j._id) === (currentSelected.id || currentSelected._id));
           if (fresh) setSelectedJob(fresh);
         }
+      } else {
+        const cached = await readCachedWorkerJobs(cacheId);
+        if (cached.jobs.length > 0) setJobs(cached.jobs);
       }
       if (statsRes.status === 'fulfilled') setAnalytics(statsRes.value.data?.data);
       if (dashRes.status === 'fulfilled') setDashMetrics(dashRes.value.data?.data?.metrics || null);
@@ -130,7 +165,7 @@ export const FieldWorkerDashboard: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     void loadJobs();
@@ -185,6 +220,21 @@ export const FieldWorkerDashboard: React.FC = () => {
 
   const runWorkerAction = async (jobId: string, endpoint: string, body: Record<string, any> = {}, successMsg: string) => {
     setBusy(true);
+    if (!isOnline) {
+      await enqueueOfflineJobMutation({
+        jobId,
+        endpoint: `/worker/jobs/${jobId}/${endpoint}`,
+        method: 'POST',
+        payload: body,
+        actionLabel: `${endpoint} (${jobId.slice(-6)})`,
+      });
+      const queued = await listOfflineQueuedMutations();
+      setOfflineQueueCount(queued.length);
+      setDialog(null);
+      setBusy(false);
+      toast.info('Saved to Offline Queue', 'Action queued in IndexedDB and will sync automatically when online.');
+      return;
+    }
     try {
       await api.post(`/worker/jobs/${jobId}/${endpoint}`, body);
       toast.success('Updated', successMsg);
@@ -192,7 +242,21 @@ export const FieldWorkerDashboard: React.FC = () => {
       await loadJobs();
       await loadHistory(jobId);
     } catch (err: any) {
-      toast.error('Action Rejected', err?.response?.data?.error?.message || 'Unable to update job.');
+      if (!err?.response) {
+        await enqueueOfflineJobMutation({
+          jobId,
+          endpoint: `/worker/jobs/${jobId}/${endpoint}`,
+          method: 'POST',
+          payload: body,
+          actionLabel: `${endpoint} (${jobId.slice(-6)})`,
+        });
+        const queued = await listOfflineQueuedMutations();
+        setOfflineQueueCount(queued.length);
+        setDialog(null);
+        toast.info('Queued Offline', 'Network unavailable; action queued in IndexedDB for revalidation.');
+      } else {
+        toast.error('Action Rejected', err?.response?.data?.error?.message || 'Unable to update job.');
+      }
     } finally {
       setBusy(false);
     }
@@ -292,6 +356,18 @@ export const FieldWorkerDashboard: React.FC = () => {
             <i className={`bi ${isOnline ? 'bi-wifi' : 'bi-wifi-off'} me-1`} />
             {isOnline ? 'Online' : 'Offline Mode'}
           </span>
+          {offlineQueueCount > 0 && (
+            <GlassButton
+              type="button"
+              variant="ice"
+              size="xs"
+              loading={syncingQueue}
+              icon="arrow-repeat"
+              onClick={() => void syncOfflineQueue()}
+            >
+              Sync Queue ({offlineQueueCount})
+            </GlassButton>
+          )}
           <LocationAccuracyBadge reading={liveLocationState.location} status={liveLocationState.status} />
           <GlassButton
             type="button"

@@ -75,6 +75,13 @@ export interface GoogleMapViewProps {
     longitude: number;
   }>;
   heatmapPoints?: Array<{ lat: number; lng: number; weight: number }>;
+  assetCorridors?: Array<{
+    id: string;
+    name: string;
+    riskLevel: string;
+    path: Array<{ lat: number; lng: number }>;
+  }>;
+  enable3DTilt?: boolean;
   interactive?: boolean;
   showSearchBar?: boolean;
   showDistrictSelector?: boolean;
@@ -162,6 +169,8 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
   onAssetSelect,
   workers = [],
   heatmapPoints = [],
+  assetCorridors = [],
+  enable3DTilt = false,
   interactive = true,
   showSearchBar = true,
   showDistrictSelector = true,
@@ -179,6 +188,7 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
   const assetMarkersRef = useRef<google.maps.Marker[]>([]);
   const workerMarkersRef = useRef<google.maps.Marker[]>([]);
   const heatmapCirclesRef = useRef<google.maps.Circle[]>([]);
+  const corridorLinesRef = useRef<google.maps.Polyline[]>([]);
   const boundsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onLocationSelectRef = useRef(onLocationSelect);
   const onBoundsChangeRef = useRef(onBoundsChange);
@@ -628,6 +638,39 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
       heatmapCirclesRef.current.push(heatCircle);
     });
   }, [heatmapPoints]);
+
+  // Synchronize Infrastructure LineString Corridors
+  useEffect(() => {
+    if (!mapInstanceRef.current || !window.google?.maps) return;
+    const g = window.google;
+    corridorLinesRef.current.forEach((p) => p.setMap(null));
+    corridorLinesRef.current = [];
+
+    assetCorridors.forEach((cor) => {
+      if (!cor.path || cor.path.length < 2) return;
+      const strokeColor =
+        cor.riskLevel === 'CRITICAL'
+          ? '#FF453A'
+          : cor.riskLevel === 'HIGH'
+          ? '#FF9F0A'
+          : '#18D5F5';
+      const poly = new g.maps.Polyline({
+        path: cor.path,
+        geodesic: true,
+        strokeColor,
+        strokeOpacity: 0.9,
+        strokeWeight: 4,
+        map: mapInstanceRef.current,
+      });
+      corridorLinesRef.current.push(poly);
+    });
+  }, [assetCorridors]);
+
+  // Synchronize 3D Perspective Tilt
+  useEffect(() => {
+    if (!mapInstanceRef.current) return;
+    mapInstanceRef.current.setTilt(enable3DTilt ? 45 : 0);
+  }, [enable3DTilt]);
 
   // "Locate Me" GPS Button Handler
   const handleLocateMe = async () => {

@@ -15,6 +15,7 @@ import { useToastStore } from '../stores/toastStore';
 import { GlassSurface, GlassButton } from '../design-system/components';
 import { downloadReportFile } from '../utils/downloadReport';
 import { IntelligenceReportsCentre } from '../components/reports/IntelligenceReportsCentre';
+import { UrbanIntelligencePanel } from '../components/analytics/UrbanIntelligencePanel';
 
 export const DepartmentManagerDashboard: React.FC = () => {
   const toast = useToastStore();
@@ -521,6 +522,8 @@ export const DepartmentManagerDashboard: React.FC = () => {
           emptyMessage="No jobs currently match this operational filter."
         />
       )}
+
+      <UrbanIntelligencePanel role="manager" onRefreshDashboard={() => void loadAll()} />
 
       {/* Completion Evidence Review Drawer */}
       {reviewDetail && (() => {
