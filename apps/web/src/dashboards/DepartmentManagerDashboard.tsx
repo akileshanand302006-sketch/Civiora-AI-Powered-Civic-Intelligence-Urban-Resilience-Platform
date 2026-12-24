@@ -40,6 +40,8 @@ export const DepartmentManagerDashboard: React.FC = () => {
 
   // Rework / Approve / Cancel / Reopen Review State
   const [reviewDetail, setReviewDetail] = useState<any>(null);
+  const [aiVerification, setAiVerification] = useState<any>(null);
+  const [verifyingAi, setVerifyingAi] = useState(false);
   const [reviewDialog, setReviewDialog] = useState<{ mode: 'approve' | 'rework'; job: any } | null>(null);
   const [jobActionDialog, setJobActionDialog] = useState<{ mode: 'cancel' | 'reopen'; job: any } | null>(null);
   const [historyDrawer, setHistoryDrawer] = useState<{ job: any; history: any[] } | null>(null);
@@ -134,11 +136,36 @@ export const DepartmentManagerDashboard: React.FC = () => {
   };
 
   const inspectReview = async (job: any) => {
+    const jid = job.id || job._id;
+    setAiVerification(null);
     try {
-      const res = await api.get(`/manager/jobs/${job.id || job._id}/completion`);
-      setReviewDetail(res.data?.data || { job });
+      const [compRes, verRes] = await Promise.allSettled([
+        api.get(`/manager/jobs/${jid}/completion`),
+        api.get(`/manager/jobs/${jid}/verification`),
+      ]);
+      setReviewDetail(compRes.status === 'fulfilled' ? compRes.value.data?.data || { job } : { job });
+      if (verRes.status === 'fulfilled' && verRes.value.data?.data?.verification) {
+        setAiVerification(verRes.value.data.data.verification);
+      }
     } catch {
       setReviewDetail({ job });
+    }
+  };
+
+  const runAiVerificationCheck = async (job: any) => {
+    const jid = job.id || job._id;
+    setVerifyingAi(true);
+    try {
+      const res = await api.post(`/manager/jobs/${jid}/verification/run`, {});
+      const v = res.data?.data?.verification;
+      if (v) {
+        setAiVerification(v);
+        toast.info('AI Verification Advisory Ready', `Status: ${v.verificationStatus.replace(/_/g, ' ')}`);
+      }
+    } catch (err: any) {
+      toast.warning('AI Verification Fallback', err?.response?.data?.error?.message || 'Manual visual review required.');
+    } finally {
+      setVerifyingAi(false);
     }
   };
 
@@ -579,6 +606,51 @@ export const DepartmentManagerDashboard: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {/* Advisory AI-Assisted Resolution Verification */}
+            <div className="glass-soft p-3 mb-3 rounded-3" style={{ border: '1px solid rgba(100,210,255,0.28)' }}>
+              <div className="d-flex justify-content-between align-items-center mb-2">
+                <span className="small fw-bold text-info">
+                  <i className="bi bi-cpu-fill me-1" /> AI Verification Advisory
+                </span>
+                <GlassButton
+                  type="button"
+                  variant="ice"
+                  size="xs"
+                  loading={verifyingAi}
+                  onClick={() => void runAiVerificationCheck(job)}
+                >
+                  {aiVerification ? 'Re-run AI Check' : 'Run AI Before/After Check'}
+                </GlassButton>
+              </div>
+              {aiVerification ? (
+                <div className="small">
+                  <div className="d-flex align-items-center gap-2 mb-1">
+                    <span
+                      className={`badge ${
+                        aiVerification.verificationStatus === 'LIKELY_RESOLVED'
+                          ? 'bg-success bg-opacity-25 text-success'
+                          : aiVerification.verificationStatus === 'LIKELY_UNRESOLVED'
+                          ? 'bg-danger bg-opacity-25 text-danger'
+                          : 'bg-warning bg-opacity-25 text-warning'
+                      }`}
+                    >
+                      {aiVerification.verificationStatus}
+                    </span>
+                    <span className="text-secondary" style={{ fontSize: '0.72rem' }}>
+                      Confidence: {Math.round((aiVerification.confidence || 0) * 100)}% (Advisory Only)
+                    </span>
+                  </div>
+                  <div className="text-light opacity-75" style={{ fontSize: '0.76rem' }}>
+                    {aiVerification.explanation}
+                  </div>
+                </div>
+              ) : (
+                <div className="small text-secondary" style={{ fontSize: '0.74rem' }}>
+                  Optional AI comparison checks after-repair photo against original baseline. Final approval remains human-controlled.
+                </div>
+              )}
+            </div>
 
             <div className="d-flex gap-2 mb-3">
               <GlassButton

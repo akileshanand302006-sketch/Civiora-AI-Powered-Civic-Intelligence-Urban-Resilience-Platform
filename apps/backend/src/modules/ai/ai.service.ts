@@ -5,11 +5,13 @@
 // ============================================================
 
 import mongoose, { Types } from 'mongoose';
+import fs from 'fs/promises';
 import { z } from 'zod';
-import { mapAiCategoryToCanonical } from '@civicpulse/shared';
+import { mapAiCategoryToCanonical, normalizeToCanonicalIssueClass } from '@civicpulse/shared';
 import { env } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 import { AIInference, type IAIInference } from './aiInference.model.js';
+import { AIAnalysisJob, type IAIAnalysisJob } from './aiAnalysisJob.model.js';
 import {
   AIPredictionMetadata,
   type IAIPredictionMetadata,
@@ -22,8 +24,10 @@ import {
   type IAIFeedbackSample,
   type TrainingApprovalStatus,
 } from './aiFeedbackSample.model.js';
-import { storeEvidenceImageSecurely } from './imageStorage.service.js';
-import { BadRequestError, NotFoundError } from '../../utils/errors.js';
+import { Incident } from '../incidents/incident.model.js';
+import { Evidence } from '../incidents/evidence.model.js';
+import { storeEvidenceImageSecurely, resolvePrivateEvidenceFile } from './imageStorage.service.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 
 export const fastApiPredictionItemSchema = z.object({
   class_id: z.number().int().min(0),
@@ -787,6 +791,241 @@ export class AIService {
       logger.warn(`Candidate duplicate search failed: ${msg}`);
       return { success: false, error: msg };
     }
+  }
+
+  /**
+   * Stage 1: Create and persist an AI detection job in ai_analysis_jobs.
+   */
+  async createDetectionJob(params: {
+    buffer: Buffer;
+    filename: string;
+    mimeType: string;
+    organizationId?: string;
+    submittedBy?: string;
+    reportId?: string;
+    includeSegmentation?: boolean;
+  }): Promise<{ job: IAIAnalysisJob | null; analysis: UnifiedAIAnalysisResult }> {
+    const analysis = await this.predictAndPersistImage(params);
+    const data = analysis.data;
+    const rawSeverity = String(data?.recommended_severity || 'medium').toUpperCase();
+    const recommendedSeverity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' =
+      rawSeverity === 'CRITICAL' || rawSeverity === 'HIGH' || rawSeverity === 'LOW'
+        ? rawSeverity
+        : 'MEDIUM';
+
+    let job: IAIAnalysisJob | null = null;
+    if (this.isDbConnected()) {
+      job = await AIAnalysisJob.create({
+        organizationId:
+          params.organizationId && Types.ObjectId.isValid(params.organizationId)
+            ? new Types.ObjectId(params.organizationId)
+            : undefined,
+        requestedBy:
+          params.submittedBy && Types.ObjectId.isValid(params.submittedBy)
+            ? new Types.ObjectId(params.submittedBy)
+            : undefined,
+        reportId:
+          params.reportId && Types.ObjectId.isValid(params.reportId)
+            ? new Types.ObjectId(params.reportId)
+            : undefined,
+        jobType: 'DETECTION',
+        status: analysis.aiAvailable ? 'COMPLETED' : 'COMPLETED',
+        predictionId:
+          data?.predictionId && Types.ObjectId.isValid(data.predictionId)
+            ? new Types.ObjectId(data.predictionId)
+            : undefined,
+        sourceImageRef: data?.source_image_ref,
+        detectionResult: {
+          modelVersion: data?.model_version || 'ai-review-pending',
+          primaryCategory: data?.primary_category || 'other',
+          canonicalIssueClass: normalizeToCanonicalIssueClass(
+            data?.suggested_category || data?.primary_category
+          ),
+          recommendedSeverity,
+          confidence: data?.overall_confidence ?? null,
+          confidenceTier: data?.confidence_tier || 'unavailable',
+          reviewRequired: Boolean(data?.human_review_required),
+          detections: (data?.predictions || []).map((p) => ({
+            rawLabel: p.class_name,
+            canonicalCategory: p.backend_category || mapAiCategoryToCanonical(p.class_name),
+            canonicalIssueClass: normalizeToCanonicalIssueClass(p.class_name),
+            confidence: p.confidence,
+            bboxNormalized: p.bbox_normalized || [0, 0, 1, 1],
+          })),
+        },
+        latencyMs: data?.inference_time_ms ?? 0,
+        errorMessage: analysis.error,
+      });
+    }
+
+    return { job, analysis };
+  }
+
+  async getAnalysisJob(params: {
+    jobId: string;
+    organizationId?: string;
+    role?: string;
+  }): Promise<IAIAnalysisJob> {
+    if (!Types.ObjectId.isValid(params.jobId)) {
+      throw new BadRequestError('Invalid analysis jobId');
+    }
+    const job = await AIAnalysisJob.findById(params.jobId);
+    if (!job) {
+      throw new NotFoundError('AI analysis job');
+    }
+    if (
+      params.role !== 'system_admin' &&
+      job.organizationId &&
+      params.organizationId &&
+      String(job.organizationId) !== String(params.organizationId)
+    ) {
+      throw new ForbiddenError('Cross-tenant AI analysis job access is prohibited');
+    }
+    return job;
+  }
+
+  /**
+   * Stage 1: Advisory AI-assisted resolution verification comparing before/after evidence.
+   * Never auto-approves completions; human review remains authoritative.
+   */
+  async verifyResolutionEvidence(params: {
+    organizationId?: string;
+    requestedBy?: string;
+    reportId?: string;
+    assignmentId?: string;
+    expectedCategory?: string;
+    beforeBuffer?: Buffer;
+    afterBuffer?: Buffer;
+  }): Promise<{ job: IAIAnalysisJob | null; verification: Record<string, unknown> }> {
+    let resolvedBefore = params.beforeBuffer;
+    let resolvedAfter = params.afterBuffer;
+    let categoryHint = params.expectedCategory;
+
+    let incidentDoc: any = null;
+    if (params.reportId && Types.ObjectId.isValid(params.reportId) && this.isDbConnected()) {
+      incidentDoc = await Incident.findById(params.reportId);
+      if (incidentDoc) {
+        if (!categoryHint) categoryHint = incidentDoc.category;
+        const loadBufferFromEvidence = async (evIds: Types.ObjectId[] | undefined): Promise<Buffer | undefined> => {
+          if (!evIds?.length) return undefined;
+          const ev = await Evidence.findById(evIds[0]).lean();
+          const key = (ev as any)?.storageKey || (ev as any)?.url;
+          if (typeof key === 'string' && key.startsWith('private_evidence/')) {
+            const p = resolvePrivateEvidenceFile(key);
+            if (p) return fs.readFile(p).catch(() => undefined);
+          }
+          return undefined;
+        };
+        if (!resolvedBefore) {
+          resolvedBefore = await loadBufferFromEvidence(incidentDoc.evidence);
+        }
+        if (!resolvedAfter) {
+          resolvedAfter = await loadBufferFromEvidence(incidentDoc.resolutionEvidence);
+        }
+      }
+    }
+
+    let verificationPayload: {
+      verificationStatus:
+        | 'LIKELY_RESOLVED'
+        | 'LIKELY_UNRESOLVED'
+        | 'INSUFFICIENT_EVIDENCE'
+        | 'MANUAL_REVIEW_REQUIRED';
+      confidence: number;
+      advisoryOnly: boolean;
+      autoApproved: boolean;
+      explanation: string;
+      notes: string[];
+      metrics: Record<string, unknown>;
+    } = {
+      verificationStatus: resolvedAfter ? 'MANUAL_REVIEW_REQUIRED' : 'INSUFFICIENT_EVIDENCE',
+      confidence: resolvedAfter ? 0.3 : 0,
+      advisoryOnly: true,
+      autoApproved: false,
+      explanation: resolvedAfter
+        ? 'AI verification service unavailable; supervisor manual inspection required.'
+        : 'Completion evidence image unavailable for automated visual verification.',
+      notes: [],
+      metrics: {},
+    };
+
+    let latencyMs = 0;
+
+    if (resolvedAfter) {
+      try {
+        const form = new FormData();
+        form.append('after_file', new Blob([resolvedAfter], { type: 'image/jpeg' }), 'after.jpg');
+        if (resolvedBefore) {
+          form.append('before_file', new Blob([resolvedBefore], { type: 'image/jpeg' }), 'before.jpg');
+        }
+        if (categoryHint) {
+          form.append('expected_category', categoryHint);
+        }
+        const resp = await fetch(`${this.baseUrl}/api/v1/vision/verify-resolution`, {
+          method: 'POST',
+          headers: this.getInternalHeaders(),
+          body: form,
+          signal: AbortSignal.timeout(15000),
+        });
+        if (resp.ok) {
+          const json = (await resp.json()) as { data?: Record<string, any> };
+          if (json?.data) {
+            const d = json.data;
+            verificationPayload = {
+              verificationStatus: d.verification_status || 'MANUAL_REVIEW_REQUIRED',
+              confidence: Number(d.confidence ?? 0.5),
+              advisoryOnly: true,
+              autoApproved: false,
+              explanation: String(d.explanation || ''),
+              notes: Array.isArray(d.notes) ? d.notes.map(String) : [],
+              metrics: (d.metrics as Record<string, unknown>) || {},
+            };
+            latencyMs = Number(d.latency_ms ?? 0);
+          }
+        }
+      } catch (err) {
+        logger.warn({ err }, 'AI verification call failed; keeping manual review fallback');
+      }
+    }
+
+    let job: IAIAnalysisJob | null = null;
+    if (this.isDbConnected()) {
+      job = await AIAnalysisJob.create({
+        organizationId:
+          params.organizationId && Types.ObjectId.isValid(params.organizationId)
+            ? new Types.ObjectId(params.organizationId)
+            : incidentDoc?.organizationId,
+        requestedBy:
+          params.requestedBy && Types.ObjectId.isValid(params.requestedBy)
+            ? new Types.ObjectId(params.requestedBy)
+            : undefined,
+        reportId: incidentDoc?._id,
+        assignmentId:
+          params.assignmentId && Types.ObjectId.isValid(params.assignmentId)
+            ? new Types.ObjectId(params.assignmentId)
+            : undefined,
+        jobType: 'RESOLUTION_VERIFICATION',
+        status: 'COMPLETED',
+        verificationResult: verificationPayload,
+        latencyMs,
+      });
+
+      if (incidentDoc) {
+        incidentDoc.aiVerification = {
+          verificationStatus: verificationPayload.verificationStatus,
+          confidence: verificationPayload.confidence,
+          explanation: verificationPayload.explanation,
+          jobId: job._id,
+          checkedAt: new Date(),
+        };
+        await incidentDoc.save();
+      }
+    }
+
+    return {
+      job,
+      verification: verificationPayload,
+    };
   }
 }
 

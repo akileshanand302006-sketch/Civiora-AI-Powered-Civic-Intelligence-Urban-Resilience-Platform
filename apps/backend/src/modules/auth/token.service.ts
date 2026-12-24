@@ -1,8 +1,7 @@
 // ============================================================
 // Token Service
-// ============================================================
-// Handles JWT generation, refresh token rotation, and
-// token family tracking for revocation.
+// Strict JWT Generation & Verification (alg allowlist, iss, aud, jti)
+// + Key Rotation & Refresh Token Family Hashing
 // ============================================================
 
 import jwt from 'jsonwebtoken';
@@ -11,6 +10,10 @@ import { env } from '../../config/env.js';
 import type { JwtPayload } from '../../middleware/authenticate.js';
 import type { IUser } from '../users/user.model.js';
 
+export const JWT_ISSUER = 'civicpulse';
+export const JWT_API_AUDIENCE = 'civicpulse-api';
+export const JWT_MFA_AUDIENCE = 'civicpulse-mfa';
+
 export interface TokenPair {
   accessToken: string;
   refreshToken: string;
@@ -18,13 +21,13 @@ export interface TokenPair {
 }
 
 /**
- * Generate an access token (JWT) containing user identity claims.
+ * Generate an access token (JWT) containing user identity claims + unique jti.
  */
 export function generateAccessToken(
   user: IUser,
   sessionId: string,
 ): string {
-  const payload: Omit<JwtPayload, 'iat' | 'exp'> = {
+  const payload = {
     sub: user._id.toString(),
     org: user.organizationId.toString(),
     role: user.role as JwtPayload['role'],
@@ -33,10 +36,49 @@ export function generateAccessToken(
   };
 
   return jwt.sign(payload, env.JWT_ACCESS_SECRET, {
+    algorithm: 'HS256',
     expiresIn: env.JWT_ACCESS_EXPIRY as any,
-    issuer: 'civicpulse',
-    audience: 'civicpulse-api',
+    issuer: JWT_ISSUER,
+    audience: JWT_API_AUDIENCE,
+    jwtid: crypto.randomUUID(),
   });
+}
+
+/**
+ * Strict JWT verification enforcing:
+ * - HS256 algorithm allowlist (blocks 'none' or asymmetric confusion)
+ * - Exact issuer and audience
+ * - Expiration & nbf checks
+ * - Non-empty sub & jti claims
+ * - Zero-downtime rotation support via JWT_ACCESS_PREVIOUS_SECRET
+ */
+export function verifyAccessTokenStrict(token: string): JwtPayload {
+  const secrets = [env.JWT_ACCESS_SECRET, env.JWT_ACCESS_PREVIOUS_SECRET]
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  let lastErr: unknown;
+  for (const secret of secrets) {
+    try {
+      const decoded = jwt.verify(token, secret, {
+        algorithms: ['HS256'],
+        issuer: JWT_ISSUER,
+        audience: JWT_API_AUDIENCE,
+        clockTolerance: 5,
+      }) as JwtPayload & { jti?: string };
+
+      if (!decoded?.sub || !decoded?.jti || !decoded?.sessionId) {
+        throw new jwt.JsonWebTokenError('Missing required token identity claims (sub/jti/sessionId)');
+      }
+      return decoded;
+    } catch (err) {
+      if (err instanceof jwt.TokenExpiredError) {
+        throw err;
+      }
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new jwt.JsonWebTokenError('Invalid access token');
 }
 
 /**
@@ -57,7 +99,10 @@ export function generateRefreshToken(): {
  */
 export function verifyRefreshToken(token: string, storedHash: string): boolean {
   const hash = crypto.createHash('sha256').update(token).digest('hex');
-  return crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(storedHash));
+  const hashBuf = Buffer.from(hash);
+  const storedBuf = Buffer.from(storedHash);
+  if (hashBuf.length !== storedBuf.length) return false;
+  return crypto.timingSafeEqual(hashBuf, storedBuf);
 }
 
 /**
@@ -74,22 +119,32 @@ export function generateMfaToken(userId: string, sessionId: string): string {
   return jwt.sign(
     { sub: userId, sessionId, purpose: 'mfa' },
     env.JWT_MFA_SECRET,
-    { expiresIn: env.JWT_MFA_EXPIRY as any },
+    {
+      algorithm: 'HS256',
+      expiresIn: env.JWT_MFA_EXPIRY as any,
+      issuer: JWT_ISSUER,
+      audience: JWT_MFA_AUDIENCE,
+      jwtid: crypto.randomUUID(),
+    },
   );
 }
 
 /**
- * Verify an MFA token.
+ * Verify an MFA token strictly.
  */
 export function verifyMfaToken(token: string): { sub: string; sessionId: string } {
-  const payload = jwt.verify(token, env.JWT_MFA_SECRET) as {
+  const payload = jwt.verify(token, env.JWT_MFA_SECRET, {
+    algorithms: ['HS256'],
+    issuer: JWT_ISSUER,
+    audience: JWT_MFA_AUDIENCE,
+  }) as {
     sub: string;
     sessionId: string;
     purpose: string;
   };
 
-  if (payload.purpose !== 'mfa') {
-    throw new Error('Invalid MFA token purpose');
+  if (payload.purpose !== 'mfa' || !payload.sub || !payload.sessionId) {
+    throw new Error('Invalid MFA token purpose or claims');
   }
 
   return { sub: payload.sub, sessionId: payload.sessionId };

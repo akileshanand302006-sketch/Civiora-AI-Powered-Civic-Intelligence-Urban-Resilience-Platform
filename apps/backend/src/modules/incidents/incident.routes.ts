@@ -5,6 +5,7 @@
 import { Router } from 'express';
 import * as incidentController from './incident.controller.js';
 import * as reportController from '../reports/report.controller.js';
+import { aiController } from '../ai/ai.controller.js';
 import {
   authenticate,
   optionalAuthenticate,
@@ -29,6 +30,27 @@ const router = Router();
 router.get('/', optionalAuthenticate, incidentController.list);
 router.get('/nearby', optionalAuthenticate, incidentController.getNearby);
 router.get('/metrics', optionalAuthenticate, incidentController.metrics);
+
+// Stage 1 Deduplication & Clustering routes (must precede /:id)
+router.post('/check-duplicates', authenticate, checkSessionRevocation, requireActiveAccount, incidentController.checkDuplicates);
+router.get('/clusters', authenticate, checkSessionRevocation, requireActiveAccount, incidentController.listClusters);
+router.get('/clusters/:clusterId', authenticate, checkSessionRevocation, requireActiveAccount, incidentController.getClusterById);
+router.post(
+  '/clusters/:clusterId/link',
+  authenticate,
+  checkSessionRevocation,
+  requireActiveAccount,
+  requireRole('moderator', 'officer', 'manager', 'tenant_admin', 'system_admin'),
+  incidentController.linkClusterReport,
+);
+router.post(
+  '/clusters/:clusterId/unlink',
+  authenticate,
+  checkSessionRevocation,
+  requireActiveAccount,
+  requireRole('moderator', 'officer', 'manager', 'tenant_admin', 'system_admin'),
+  incidentController.unlinkClusterReport,
+);
 
 // Incident Dossier & Authorised Dispatch routes
 router.get('/:id/report.pdf', authenticate, checkSessionRevocation, requireActiveAccount, requireReportOwnership('id'), reportController.getReportPdf);
@@ -145,6 +167,47 @@ router.post(
   requireActiveAccount,
   validateRequest({ body: verificationVoteSchema }),
   incidentController.verifyVote,
+);
+
+// Stage 1: Per-report AI detections & human confirmation/correction
+router.get(
+  '/:id/detections',
+  authenticate,
+  checkSessionRevocation,
+  requireActiveAccount,
+  (req, res, next) => aiController.getPredictionForReport({ ...req, params: { ...req.params, reportId: String(req.params.id || '') } } as any, res, next),
+);
+
+router.post(
+  '/:id/confirm-detection',
+  authenticate,
+  checkSessionRevocation,
+  requireActiveAccount,
+  (req, res, next) => aiController.confirmReportDetection(req, res, next),
+);
+
+router.post(
+  '/:id/correct-detection',
+  authenticate,
+  checkSessionRevocation,
+  requireActiveAccount,
+  (req, res, next) => aiController.confirmReportDetection(req, res, next),
+);
+
+router.post(
+  '/:id/check-duplicates',
+  authenticate,
+  checkSessionRevocation,
+  requireActiveAccount,
+  incidentController.checkDuplicates,
+);
+
+router.get(
+  '/:id/similar-incidents',
+  authenticate,
+  checkSessionRevocation,
+  requireActiveAccount,
+  incidentController.getSimilarIncidents,
 );
 
 export default router;

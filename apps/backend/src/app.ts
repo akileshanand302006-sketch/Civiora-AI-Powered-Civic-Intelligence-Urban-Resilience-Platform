@@ -11,7 +11,8 @@ import { env } from './config/env.js';
 import { corsOptions } from './config/cors.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { apiRateLimiter } from './middleware/rateLimiter.js';
+import { csrfProtection } from './middleware/csrf.js';
+import { aiRateLimiter, apiRateLimiter, uploadRateLimiter } from './middleware/rateLimiter.js';
 import { logger } from './utils/logger.js';
 
 // Route imports
@@ -23,6 +24,10 @@ import userRoutes from './modules/users/user.routes.js';
 import locationRoutes from './modules/locations/location.routes.js';
 import operationsRoutes from './modules/operations/operations.routes.js';
 import managerRoutes from './modules/operations/manager.routes.js';
+import dispatchRoutes from './modules/operations/dispatch.routes.js';
+import infrastructureRoutes from './modules/locations/infrastructure.routes.js';
+import geospatialRoutes from './modules/locations/geospatial.routes.js';
+import resilienceRoutes from './modules/analytics/resilience.routes.js';
 import workerRoutes from './modules/operations/worker.routes.js';
 import {
   analyticsRouter,
@@ -93,9 +98,10 @@ if (env.NODE_ENV !== 'test') {
 // ── Trust proxy (for rate limiter behind reverse proxy) ──
 app.set('trust proxy', 1);
 
-// ── Rate Limiting ─────────────────────────────────────────
+// ── Rate Limiting & CSRF Protection ───────────────────────
 app.use('/api/', apiRateLimiter);
 app.use(`/api/${env.API_VERSION}/`, apiRateLimiter);
+app.use('/api/', csrfProtection);
 
 // ── Routes ────────────────────────────────────────────────
 const apiPrefix = `/api/${env.API_VERSION}`;
@@ -137,6 +143,14 @@ app.use(apiPrefix, roleDashboardRouter);
 // Dedicated Role-Scoped Manager & Worker Lifecycles (Part 6 & Part 7)
 app.use('/api/manager', managerRoutes);
 app.use(`${apiPrefix}/manager`, managerRoutes);
+app.use('/api/dispatch', dispatchRoutes);
+app.use(`${apiPrefix}/dispatch`, dispatchRoutes);
+app.use('/api/infrastructure', infrastructureRoutes);
+app.use(`${apiPrefix}/infrastructure`, infrastructureRoutes);
+app.use('/api/geospatial', geospatialRoutes);
+app.use(`${apiPrefix}/geospatial`, geospatialRoutes);
+app.use('/api/analytics/resilience-index', resilienceRoutes);
+app.use(`${apiPrefix}/analytics/resilience-index`, resilienceRoutes);
 app.use('/api/worker', workerRoutes);
 app.use(`${apiPrefix}/worker`, workerRoutes);
 
@@ -144,7 +158,7 @@ app.use(`${apiPrefix}/worker`, workerRoutes);
 app.use(`${apiPrefix}/analytics`, analyticsRouter);
 app.use(`${apiPrefix}/moderation`, moderationRouter);
 app.use(`${apiPrefix}/emergency`, emergencyRouter);
-app.use(`${apiPrefix}/evidence`, evidenceRouter);
+app.use(`${apiPrefix}/evidence`, uploadRateLimiter, evidenceRouter);
 
 // Notifications & Emergency Broadcasts
 app.use(`${apiPrefix}/notifications`, notificationRoutes);
@@ -154,11 +168,11 @@ app.use('/api/notifications', notificationRoutes);
 app.use(`${apiPrefix}/security`, securityRoutes);
 
 // AI Intelligence Engine (YOLO11, PaddleOCR, Qwen2.5-VL, CLIP, YOLO11-seg)
-app.use(`${apiPrefix}/ai`, aiRoutes);
+app.use(`${apiPrefix}/ai`, aiRateLimiter, aiRoutes);
 
 // Civiora Autonomous AI Operations Agent (LangGraph + Tools + Approvals + Voice)
-app.use(`${apiPrefix}/intelligence`, intelligenceRoutes);
-app.use('/api/intelligence', intelligenceRoutes);
+app.use(`${apiPrefix}/intelligence`, aiRateLimiter, intelligenceRoutes);
+app.use('/api/intelligence', aiRateLimiter, intelligenceRoutes);
 
 // Contact Center & Inquiries
 app.use(`${apiPrefix}/contact`, contactRoutes);

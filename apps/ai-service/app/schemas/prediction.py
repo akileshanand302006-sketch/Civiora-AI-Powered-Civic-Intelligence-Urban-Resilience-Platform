@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DetectionPrediction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     class_id: int
     class_name: str
     backend_category: str
@@ -16,6 +18,8 @@ class DetectionPrediction(BaseModel):
 
 
 class SegmentationMaskPrediction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     class_id: int
     class_name: str
     confidence: float = Field(..., ge=0.0, le=1.0)
@@ -24,6 +28,8 @@ class SegmentationMaskPrediction(BaseModel):
 
 
 class PredictResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     success: bool = True
     model_version: str
     predictions: List[DetectionPrediction] = Field(default_factory=list)
@@ -40,6 +46,8 @@ class PredictResponse(BaseModel):
 
 
 class BatchPredictItemResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     filename: str
     success: bool
     prediction: Optional[PredictResponse] = None
@@ -47,6 +55,8 @@ class BatchPredictItemResult(BaseModel):
 
 
 class BatchPredictResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     success: bool = True
     total: int
     succeeded: int
@@ -55,6 +65,8 @@ class BatchPredictResponse(BaseModel):
 
 
 class ModelInfoResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     model_version: str
     model_trained: bool
     model_loaded: bool
@@ -70,6 +82,8 @@ class ModelInfoResponse(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     report_id: str = Field(..., min_length=1, max_length=128)
     image_sha256: Optional[str] = Field(None, max_length=128)
     source_image_ref: Optional[str] = Field(None, max_length=512)
@@ -82,6 +96,8 @@ class FeedbackRequest(BaseModel):
 
 
 class FeedbackResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     success: bool = True
     feedback_id: str
     queued_for_review: bool = True

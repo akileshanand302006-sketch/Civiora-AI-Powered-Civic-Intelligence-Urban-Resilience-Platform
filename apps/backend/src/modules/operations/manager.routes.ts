@@ -234,6 +234,11 @@ router.post(
   },
 );
 
+import { Types } from 'mongoose';
+import { AIAnalysisJob } from '../ai/aiAnalysisJob.model.js';
+import { Assignment } from './assignment.model.js';
+import { aiService } from '../ai/ai.service.js';
+
 router.post(
   '/jobs/:jobId/reopen',
   requirePermission(PERMISSIONS.JOBS_REOPEN),
@@ -245,6 +250,65 @@ router.post(
         req.body?.reason || 'Reopened for field re-inspection',
       );
       res.json({ success: true, data, requestId: req.requestId });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.get(
+  '/jobs/:jobId/verification',
+  requireAnyPermission(PERMISSIONS.JOBS_REVIEW_COMPLETION, PERMISSIONS.JOBS_READ_DEPARTMENT),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const jobId = String(req.params.jobId || '');
+      if (!Types.ObjectId.isValid(jobId)) {
+        res.status(400).json({ success: false, error: { message: 'Invalid jobId' } });
+        return;
+      }
+      const assignment = await Assignment.findById(jobId).lean();
+      if (!assignment) {
+        res.status(404).json({ success: false, error: { message: 'Assignment not found' } });
+        return;
+      }
+      const latest = await AIAnalysisJob.findOne({
+        $or: [{ assignmentId: assignment._id }, { reportId: assignment.incidentId }],
+        jobType: 'RESOLUTION_VERIFICATION',
+      })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      res.json({
+        success: true,
+        data: {
+          jobId,
+          reportId: String(assignment.incidentId),
+          verification: latest?.verificationResult || null,
+          analysisJob: latest || null,
+        },
+        requestId: req.requestId,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  '/jobs/:jobId/verification/run',
+  requireAnyPermission(PERMISSIONS.JOBS_REVIEW_COMPLETION, PERMISSIONS.JOBS_READ_DEPARTMENT),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const jobId = String(req.params.jobId || '');
+      const assignment = Types.ObjectId.isValid(jobId) ? await Assignment.findById(jobId).lean() : null;
+      const reportId = assignment ? String(assignment.incidentId) : req.body?.reportId;
+      const result = await aiService.verifyResolutionEvidence({
+        organizationId: req.user!.org,
+        requestedBy: req.user!.sub,
+        reportId,
+        assignmentId: assignment ? String(assignment._id) : undefined,
+      });
+      res.json({ success: true, data: result, requestId: req.requestId });
     } catch (err) {
       next(err);
     }

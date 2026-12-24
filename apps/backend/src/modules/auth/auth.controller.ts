@@ -10,6 +10,7 @@ import {
   REFRESH_COOKIE_NAME,
   extractCookieValue,
 } from '../../middleware/authenticate.js';
+import { clearCsrfCookie, issueCsrfCookie } from '../../middleware/csrf.js';
 import { parseExpiryToSeconds } from './token.service.js';
 import { UnauthorizedError } from '../../utils/errors.js';
 
@@ -34,6 +35,7 @@ function setAuthCookies(res: Response, accessToken?: string, refreshToken?: stri
       path: '/',
     });
   }
+  issueCsrfCookie(res);
 }
 
 function clearAuthCookies(res: Response): void {
@@ -41,6 +43,12 @@ function clearAuthCookies(res: Response): void {
   const sameSite: 'none' | 'lax' = isProd ? 'none' : 'lax';
   res.clearCookie(ACCESS_COOKIE_NAME, { httpOnly: true, secure: isProd, sameSite, path: '/' });
   res.clearCookie(REFRESH_COOKIE_NAME, { httpOnly: true, secure: isProd, sameSite, path: '/' });
+  clearCsrfCookie(res);
+}
+
+export async function getCsrfToken(_req: Request, res: Response): Promise<void> {
+  const csrfToken = issueCsrfCookie(res);
+  res.json({ success: true, data: { csrfToken } });
 }
 
 export async function roleAvailability(req: Request, res: Response, next: NextFunction) {

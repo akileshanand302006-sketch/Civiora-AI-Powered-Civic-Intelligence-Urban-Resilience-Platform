@@ -12,6 +12,7 @@ import {
   mapAuthError,
 } from '../utils/authValidation';
 import { useAuthStore } from '../stores/authStore';
+import { getStoredAccessToken } from '../services/api';
 
 function createMemoryStorage() {
   const store = new Map<string, string>();
@@ -141,20 +142,22 @@ describe('Auth Validation & Hardening Utilities', () => {
       updatedAt: '2026-12-05T00:00:00.000Z',
     };
 
-    it('persists tokens in localStorage when rememberMe is true', () => {
+    it('holds access tokens strictly in volatile memory and never writes tokens to localStorage or sessionStorage', () => {
       useAuthStore.getState().login(sampleUser, 'acc-1', 'ref-1', true);
-      expect(localStorage.getItem('cp_access_token')).toBe('acc-1');
-      expect(localStorage.getItem('cp_refresh_token')).toBe('ref-1');
+      expect(getStoredAccessToken()).toBe('acc-1');
+      expect(localStorage.getItem('cp_access_token')).toBeNull();
+      expect(localStorage.getItem('cp_refresh_token')).toBeNull();
       expect(sessionStorage.getItem('cp_access_token')).toBeNull();
     });
 
-    it('persists tokens exclusively in sessionStorage when rememberMe is false and clears both on logout', () => {
+    it('purges in-memory tokens and legacy storage cleanly on clearSessionState', () => {
+      localStorage.setItem('cp_access_token', 'legacy-stale-token');
       useAuthStore.getState().login(sampleUser, 'acc-2', 'ref-2', false);
-      expect(sessionStorage.getItem('cp_access_token')).toBe('acc-2');
-      expect(sessionStorage.getItem('cp_refresh_token')).toBe('ref-2');
+      expect(getStoredAccessToken()).toBe('acc-2');
       expect(localStorage.getItem('cp_access_token')).toBeNull();
 
       useAuthStore.getState().clearSessionState();
+      expect(getStoredAccessToken()).toBeNull();
       expect(sessionStorage.getItem('cp_access_token')).toBeNull();
       expect(localStorage.getItem('cp_access_token')).toBeNull();
     });

@@ -7,18 +7,23 @@
 import type { Request, Response, NextFunction } from 'express';
 import { Zone } from './zone.model.js';
 import { InfrastructureAsset } from './infrastructure.model.js';
+import { WorkerLocation } from './workerLocation.model.js';
 import { Incident } from '../incidents/incident.model.js';
 import { User } from '../users/user.model.js';
 import { WorkerAvailability } from '../operations/workerAvailability.model.js';
 import { Assignment } from '../operations/assignment.model.js';
 import { recordAuditLog } from '../security/audit.service.js';
+import { emitToOrg } from '../../socket/socketServer.js';
 import {
   TAMIL_NADU_DISTRICTS,
   TAMIL_NADU_STATE_BOUNDS,
   TAMIL_NADU_CENTER,
+  WORKER_TRACKING_STATES,
+  SOCKET_EVENTS,
   findDistrictByCoordinates,
   resolveTamilNaduDistrict,
   isWithinTamilNadu,
+  type WorkerTrackingState,
 } from '@civicpulse/shared';
 
 /**
@@ -672,13 +677,43 @@ export async function reportLocationConfirmation(req: Request, res: Response, ne
 
 /**
  * Authorized field worker live operational tracking update.
- * Enforces worker role, server timestamping, update throttling (>=3s), and audit logging.
+ * Enforces explicit session consent, worker role, server timestamping, update throttling (>=3s),
+ * GeoJSON worker_locations storage, and audit logging.
  */
 export async function updateWorkerLocationSession(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = req.user!.sub;
     const orgId = req.user!.org;
-    const { coordinates, accuracyMeters, speedKmph, headingDeg, assignmentId } = req.body || {};
+    const {
+      coordinates,
+      accuracyMeters,
+      speedKmph,
+      headingDeg,
+      assignmentId,
+      consentGranted,
+      trackingState,
+    } = req.body || {};
+
+    if (consentGranted === false) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'LOCATION_CONSENT_REQUIRED',
+          message: 'Explicit worker session location consent is required to share live coordinates.',
+        },
+      });
+      return;
+    }
+
+    const resolvedState: WorkerTrackingState =
+      typeof trackingState === 'string' && (WORKER_TRACKING_STATES as readonly string[]).includes(trackingState)
+        ? (trackingState as WorkerTrackingState)
+        : 'ACTIVE_ON_SHIFT';
+
+    if (resolvedState === 'NOT_SHARING' || resolvedState === 'ENDED') {
+      await stopWorkerLocationSession(req, res, next);
+      return;
+    }
 
     if (!Array.isArray(coordinates) || coordinates.length !== 2) {
       res.status(400).json({
@@ -715,6 +750,7 @@ export async function updateWorkerLocationSession(req: Request, res: Response, n
       return;
     }
 
+    let validAssignmentDept: any = req.user?.departmentId;
     if (assignmentId) {
       const assignment = await Assignment.findOne({
         _id: assignmentId,
@@ -732,6 +768,7 @@ export async function updateWorkerLocationSession(req: Request, res: Response, n
         });
         return;
       }
+      validAssignmentDept = assignment.departmentId || validAssignmentDept;
     }
 
     const existing = await WorkerAvailability.findOne({ userId, organizationId: orgId });
@@ -763,11 +800,35 @@ export async function updateWorkerLocationSession(req: Request, res: Response, n
         $setOnInsert: {
           userId,
           organizationId: orgId,
+          departmentId: validAssignmentDept,
           status: 'available',
         },
       },
       { upsert: true, new: true },
     );
+
+    const ping = await WorkerLocation.create({
+      workerId: userId,
+      organizationId: orgId,
+      departmentId: validAssignmentDept || availability.departmentId,
+      activeJobId: assignmentId || undefined,
+      trackingState: resolvedState,
+      consentGranted: true,
+      location: { type: 'Point', coordinates: [lng, lat] },
+      accuracyMeters: typeof accuracyMeters === 'number' ? Math.round(accuracyMeters) : undefined,
+      speedKmph: typeof speedKmph === 'number' && speedKmph >= 0 ? speedKmph : undefined,
+      headingDeg: typeof headingDeg === 'number' && headingDeg >= 0 && headingDeg <= 360 ? headingDeg : undefined,
+      recordedAt: now,
+    });
+
+    emitToOrg(String(orgId), SOCKET_EVENTS.WORKER_LOCATION_UPDATE, {
+      workerId: userId,
+      trackingState: resolvedState,
+      coordinates: [lng, lat],
+      accuracyMeters: ping.accuracyMeters,
+      activeJobId: assignmentId || undefined,
+      recordedAt: now.toISOString(),
+    });
 
     void recordAuditLog({
       organizationId: orgId,
@@ -775,8 +836,9 @@ export async function updateWorkerLocationSession(req: Request, res: Response, n
       actorRole: req.user!.role,
       action: 'WORKER_LOCATION_SESSION_UPDATED',
       resource: 'worker_location',
-      resourceId: availability._id.toString(),
+      resourceId: ping._id.toString(),
       after: {
+        trackingState: resolvedState,
         accuracyMeters: typeof accuracyMeters === 'number' ? Math.round(accuracyMeters) : undefined,
         assignmentId: assignmentId || undefined,
       },
@@ -788,9 +850,56 @@ export async function updateWorkerLocationSession(req: Request, res: Response, n
       success: true,
       data: {
         coordinates: [lng, lat],
-        accuracyMeters: typeof accuracyMeters === 'number' ? Math.round(accuracyMeters) : undefined,
+        accuracyMeters: ping.accuracyMeters,
+        trackingState: resolvedState,
+        consentGranted: true,
         serverTimestamp: now.toISOString(),
         status: availability.status,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateWorkerTrackingState(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const userId = req.user!.sub;
+    const orgId = req.user!.org;
+    const { trackingState } = req.body || {};
+
+    if (!trackingState || !(WORKER_TRACKING_STATES as readonly string[]).includes(trackingState)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_TRACKING_STATE', message: 'Valid trackingState required' },
+      });
+      return;
+    }
+
+    if (trackingState === 'NOT_SHARING' || trackingState === 'ENDED') {
+      await stopWorkerLocationSession(req, res, next);
+      return;
+    }
+
+    const latest = await WorkerLocation.findOne({ workerId: userId, organizationId: orgId }).sort({ recordedAt: -1 });
+    if (latest) {
+      latest.trackingState = trackingState as WorkerTrackingState;
+      latest.recordedAt = new Date();
+      await latest.save();
+    }
+
+    emitToOrg(String(orgId), SOCKET_EVENTS.WORKER_STATUS_CHANGE, {
+      workerId: userId,
+      trackingState,
+      updatedAt: new Date().toISOString(),
+    });
+
+    res.json({
+      success: true,
+      data: {
+        workerId: userId,
+        trackingState,
+        updatedAt: new Date().toISOString(),
       },
     });
   } catch (err) {
@@ -803,10 +912,22 @@ export async function stopWorkerLocationSession(req: Request, res: Response, nex
     const userId = req.user!.sub;
     const orgId = req.user!.org;
 
-    await WorkerAvailability.updateOne(
-      { userId, organizationId: orgId },
-      { $unset: { currentLocation: 1 }, $set: { lastHeartbeat: new Date() } },
-    );
+    await Promise.all([
+      WorkerAvailability.updateOne(
+        { userId, organizationId: orgId },
+        { $unset: { currentLocation: 1 }, $set: { lastHeartbeat: new Date() } },
+      ),
+      WorkerLocation.updateMany(
+        { workerId: userId, organizationId: orgId, trackingState: { $nin: ['ENDED', 'NOT_SHARING'] } },
+        { $set: { trackingState: 'ENDED' } },
+      ),
+    ]);
+
+    emitToOrg(String(orgId), SOCKET_EVENTS.WORKER_STATUS_CHANGE, {
+      workerId: userId,
+      trackingState: 'ENDED',
+      updatedAt: new Date().toISOString(),
+    });
 
     void recordAuditLog({
       organizationId: orgId,
@@ -820,7 +941,73 @@ export async function stopWorkerLocationSession(req: Request, res: Response, nex
 
     res.json({
       success: true,
-      data: { message: 'Worker location sharing session stopped and live coordinates cleared.' },
+      data: {
+        trackingState: 'ENDED',
+        message: 'Worker location sharing session stopped and live coordinates cleared.',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Authorized operations view of live field workers.
+ * Enforces strict RBAC + tenant/department scoping + consent verification + staleness filter.
+ */
+export async function getLiveWorkerLocations(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const actor = req.user!;
+    const staleMinutes = Math.min(120, Math.max(1, Number(req.query.staleMinutes || 30)));
+    const cutoff = new Date(Date.now() - staleMinutes * 60 * 1000);
+
+    const filter: Record<string, any> = {
+      consentGranted: true,
+      trackingState: { $in: ['ACTIVE_ON_SHIFT', 'EN_ROUTE', 'ON_SITE', 'PAUSED'] },
+      recordedAt: { $gte: cutoff },
+    };
+    if (actor.role !== 'system_admin') {
+      filter.organizationId = actor.org;
+    }
+    if ((actor.role === 'manager' || actor.role === 'officer') && actor.departmentId) {
+      filter.departmentId = actor.departmentId;
+    }
+
+    const recentPings = await WorkerLocation.find(filter)
+      .sort({ recordedAt: -1 })
+      .limit(200)
+      .populate('workerId', 'profile role departmentId')
+      .populate('departmentId', 'name code')
+      .lean();
+
+    // Deduplicate to latest ping per workerId
+    const latestByWorker = new Map<string, any>();
+    for (const ping of recentPings) {
+      const wId = String((ping.workerId as any)?._id || ping.workerId);
+      if (!latestByWorker.has(wId)) {
+        const wObj = ping.workerId as any;
+        latestByWorker.set(wId, {
+          workerId: wId,
+          name: wObj?.profile ? `${wObj.profile.firstName} ${wObj.profile.lastName}`.trim() : 'Field Worker',
+          department: (ping.departmentId as any)?.name || 'Field Operations',
+          trackingState: ping.trackingState,
+          activeJobId: ping.activeJobId ? String(ping.activeJobId) : undefined,
+          coordinates: ping.location?.coordinates,
+          accuracyMeters: ping.accuracyMeters,
+          speedKmph: ping.speedKmph,
+          headingDeg: ping.headingDeg,
+          recordedAt: ping.recordedAt,
+          stale: false,
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        count: latestByWorker.size,
+        workers: Array.from(latestByWorker.values()),
+      },
     });
   } catch (err) {
     next(err);

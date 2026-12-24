@@ -121,13 +121,21 @@ class YOLODetector:
                 x_max = max(0.0, min(1.0, xyxy[2] / img_w))
                 y_max = max(0.0, min(1.0, xyxy[3] / img_h))
 
-                # Map label to Civiora canonical taxonomy
+                # Map label to Civiora canonical taxonomy & Stage 1 uppercase class
                 canonical_cat = self._map_to_canonical(raw_label)
+                canonical_stage1 = canonical_cat.upper()
 
                 detections.append({
                     "raw_label": raw_label,
                     "canonical_category": canonical_cat,
+                    "canonical_issue_class": canonical_stage1,
                     "confidence": round(conf, 4),
+                    "bbox_normalized": [
+                        round(x_min, 4),
+                        round(y_min, 4),
+                        round(x_max, 4),
+                        round(y_max, 4),
+                    ],
                     "box": {
                         "x_min": round(x_min, 4),
                         "y_min": round(y_min, 4),

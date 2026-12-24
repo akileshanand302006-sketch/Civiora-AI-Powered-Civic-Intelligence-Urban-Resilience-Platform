@@ -46,6 +46,7 @@ export const FieldWorkerDashboard: React.FC = () => {
   const [afterEvidenceId, setAfterEvidenceId] = useState<string>('');
   const [beforePreviewUrl, setBeforePreviewUrl] = useState<string>('');
   const [afterPreviewUrl, setAfterPreviewUrl] = useState<string>('');
+  const [trackingState, setTrackingState] = useState<'ACTIVE_ON_SHIFT' | 'EN_ROUTE' | 'ON_SITE' | 'PAUSED'>('ACTIVE_ON_SHIFT');
   const {
     state: liveLocationState,
     isWatching: isTrackingShift,
@@ -66,9 +67,19 @@ export const FieldWorkerDashboard: React.FC = () => {
         speedKmph: typeof reading.speed === 'number' && reading.speed >= 0 ? Number((reading.speed * 3.6).toFixed(1)) : undefined,
         headingDeg: typeof reading.heading === 'number' && reading.heading >= 0 ? Math.round(reading.heading) : undefined,
         assignmentId: selectedJob ? (selectedJob.id || selectedJob._id) : undefined,
+        consentGranted: true,
+        trackingState,
       })
       .catch(() => {});
-  }, [isTrackingShift, liveLocationState.location, selectedJob]);
+  }, [isTrackingShift, liveLocationState.location, selectedJob, trackingState]);
+
+  const handleTrackingStateChange = async (newState: 'ACTIVE_ON_SHIFT' | 'EN_ROUTE' | 'ON_SITE' | 'PAUSED') => {
+    setTrackingState(newState);
+    if (isTrackingShift) {
+      await api.patch('/locations/work-session/state', { trackingState: newState }).catch(() => {});
+      toast.info('Tracking State Updated', `Live shift status set to ${newState.replace('_', ' ')}.`);
+    }
+  };
 
   const toggleShiftTracking = async () => {
     if (isTrackingShift) {
@@ -292,6 +303,20 @@ export const FieldWorkerDashboard: React.FC = () => {
           >
             {isTrackingShift ? 'Live Shift On' : 'Share Shift GPS'}
           </GlassButton>
+          {isTrackingShift && (
+            <select
+              aria-label="Live Tracking State"
+              className="form-select form-select-sm glass-soft text-info border-info border-opacity-50"
+              style={{ width: 'auto', fontSize: '0.76rem' }}
+              value={trackingState}
+              onChange={(e) => void handleTrackingStateChange(e.target.value as any)}
+            >
+              <option value="ACTIVE_ON_SHIFT" className="bg-dark">On Shift</option>
+              <option value="EN_ROUTE" className="bg-dark">En Route</option>
+              <option value="ON_SITE" className="bg-dark">On Site</option>
+              <option value="PAUSED" className="bg-dark">Paused</option>
+            </select>
+          )}
           <select
             aria-label="Worker Availability"
             className="form-select form-select-sm glass-soft text-light border-secondary"

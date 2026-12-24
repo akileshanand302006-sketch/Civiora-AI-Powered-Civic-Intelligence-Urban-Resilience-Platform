@@ -45,6 +45,36 @@ export interface GoogleMapViewProps {
     status?: string;
   }>;
   onIncidentSelect?: (incidentId: string) => void;
+  hotspots?: Array<{
+    hotspotId: string;
+    latitude: number;
+    longitude: number;
+    radiusMeters: number;
+    classification: string;
+    densityScore: number;
+    totalIncidents: number;
+    dominantCategory: string;
+  }>;
+  onHotspotSelect?: (hotspotId: string) => void;
+  assets?: Array<{
+    id: string;
+    assetId: string;
+    name: string;
+    type: string;
+    latitude: number;
+    longitude: number;
+    healthScore: number;
+    riskLevel: string;
+  }>;
+  onAssetSelect?: (assetId: string) => void;
+  workers?: Array<{
+    workerId: string;
+    name: string;
+    trackingState: string;
+    latitude: number;
+    longitude: number;
+  }>;
+  heatmapPoints?: Array<{ lat: number; lng: number; weight: number }>;
   interactive?: boolean;
   showSearchBar?: boolean;
   showDistrictSelector?: boolean;
@@ -126,6 +156,12 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
   onBoundsChange,
   incidents = [],
   onIncidentSelect,
+  hotspots = [],
+  onHotspotSelect,
+  assets = [],
+  onAssetSelect,
+  workers = [],
+  heatmapPoints = [],
   interactive = true,
   showSearchBar = true,
   showDistrictSelector = true,
@@ -139,10 +175,16 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
   const mainMarkerRef = useRef<google.maps.Marker | null>(null);
   const accuracyCircleRef = useRef<google.maps.Circle | null>(null);
   const incidentMarkersRef = useRef<google.maps.Marker[]>([]);
+  const hotspotCirclesRef = useRef<google.maps.Circle[]>([]);
+  const assetMarkersRef = useRef<google.maps.Marker[]>([]);
+  const workerMarkersRef = useRef<google.maps.Marker[]>([]);
+  const heatmapCirclesRef = useRef<google.maps.Circle[]>([]);
   const boundsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onLocationSelectRef = useRef(onLocationSelect);
   const onBoundsChangeRef = useRef(onBoundsChange);
   const onIncidentSelectRef = useRef(onIncidentSelect);
+  const onHotspotSelectRef = useRef(onHotspotSelect);
+  const onAssetSelectRef = useRef(onAssetSelect);
   const lastLocationDistrictRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -156,6 +198,14 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
   useEffect(() => {
     onIncidentSelectRef.current = onIncidentSelect;
   }, [onIncidentSelect]);
+
+  useEffect(() => {
+    onHotspotSelectRef.current = onHotspotSelect;
+  }, [onHotspotSelect]);
+
+  useEffect(() => {
+    onAssetSelectRef.current = onAssetSelect;
+  }, [onAssetSelect]);
 
   const [mapTheme, setMapTheme] = useState<'crisp_dark' | 'standard_light' | 'satellite'>(
     'crisp_dark'
@@ -463,6 +513,121 @@ export const GoogleMapView: React.FC<GoogleMapViewProps> = ({
       incidentMarkersRef.current.push(m);
     });
   }, [incidents]);
+
+  // Synchronize Hotspot Density Circles
+  useEffect(() => {
+    if (!mapInstanceRef.current || !window.google?.maps) return;
+    const g = window.google;
+    hotspotCirclesRef.current.forEach((c) => c.setMap(null));
+    hotspotCirclesRef.current = [];
+
+    hotspots.forEach((hs) => {
+      const color =
+        hs.classification === 'CRITICAL'
+          ? '#FF453A'
+          : hs.classification === 'RECURRING' || hs.classification === 'ACTIVE'
+          ? '#FF9F0A'
+          : hs.classification === 'EMERGING'
+          ? '#FFD60A'
+          : '#30D158';
+      const circle = new g.maps.Circle({
+        map: mapInstanceRef.current,
+        center: { lat: hs.latitude, lng: hs.longitude },
+        radius: Math.max(150, hs.radiusMeters || 350),
+        strokeColor: color,
+        strokeOpacity: 0.85,
+        strokeWeight: 2,
+        fillColor: color,
+        fillOpacity: 0.16,
+      });
+      circle.addListener('click', () => {
+        onHotspotSelectRef.current?.(hs.hotspotId);
+      });
+      hotspotCirclesRef.current.push(circle);
+    });
+  }, [hotspots]);
+
+  // Synchronize Infrastructure Asset Passport Markers
+  useEffect(() => {
+    if (!mapInstanceRef.current || !window.google?.maps) return;
+    const g = window.google;
+    assetMarkersRef.current.forEach((m) => m.setMap(null));
+    assetMarkersRef.current = [];
+
+    assets.forEach((asset) => {
+      const color =
+        asset.riskLevel === 'CRITICAL'
+          ? '#FF453A'
+          : asset.riskLevel === 'HIGH'
+          ? '#FF9F0A'
+          : asset.riskLevel === 'MODERATE'
+          ? '#64D2FF'
+          : '#21D98B';
+      const marker = new g.maps.Marker({
+        position: { lat: asset.latitude, lng: asset.longitude },
+        map: mapInstanceRef.current,
+        title: `${asset.assetId} • ${asset.name} (${asset.healthScore}/100)`,
+        icon: {
+          path: g.maps.SymbolPath.BACKWARD_CLOSED_ARROW,
+          scale: 5.5,
+          fillColor: color,
+          fillOpacity: 0.95,
+          strokeColor: '#050711',
+          strokeWeight: 1.5,
+        },
+      });
+      marker.addListener('click', () => {
+        onAssetSelectRef.current?.(asset.id || asset.assetId);
+      });
+      assetMarkersRef.current.push(marker);
+    });
+  }, [assets]);
+
+  // Synchronize Authorized Live Field Worker Markers
+  useEffect(() => {
+    if (!mapInstanceRef.current || !window.google?.maps) return;
+    const g = window.google;
+    workerMarkersRef.current.forEach((m) => m.setMap(null));
+    workerMarkersRef.current = [];
+
+    workers.forEach((w) => {
+      const marker = new g.maps.Marker({
+        position: { lat: w.latitude, lng: w.longitude },
+        map: mapInstanceRef.current,
+        title: `${w.name} (${w.trackingState})`,
+        icon: {
+          path: g.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+          scale: 6,
+          fillColor: '#18D5F5',
+          fillOpacity: 1,
+          strokeColor: '#FFFFFF',
+          strokeWeight: 2,
+        },
+      });
+      workerMarkersRef.current.push(marker);
+    });
+  }, [workers]);
+
+  // Synchronize Severity Intensity Heatmap Circles
+  useEffect(() => {
+    if (!mapInstanceRef.current || !window.google?.maps) return;
+    const g = window.google;
+    heatmapCirclesRef.current.forEach((c) => c.setMap(null));
+    heatmapCirclesRef.current = [];
+
+    heatmapPoints.forEach((pt) => {
+      const heatCircle = new g.maps.Circle({
+        map: mapInstanceRef.current,
+        center: { lat: pt.lat, lng: pt.lng },
+        radius: 140 + pt.weight * 180,
+        strokeOpacity: 0,
+        fillColor: pt.weight >= 0.75 ? '#FF453A' : pt.weight >= 0.5 ? '#FF9F0A' : '#18D5F5',
+        fillOpacity: Math.min(0.4, 0.14 + pt.weight * 0.22),
+        clickable: false,
+      });
+      heatmapCirclesRef.current.push(heatCircle);
+    });
+  }, [heatmapPoints]);
 
   // "Locate Me" GPS Button Handler
   const handleLocateMe = async () => {

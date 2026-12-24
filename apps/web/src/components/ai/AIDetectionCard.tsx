@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import {
   INCIDENT_CATEGORY_LABELS,
+  normalizeToCanonicalIssueClass,
   type IncidentCategory,
 } from '@civicpulse/shared';
 import { GlassButton } from '../../design-system/components';
@@ -65,7 +66,9 @@ export const AIDetectionCard: React.FC<AIDetectionCardProps> = ({
   onSelectManual,
 }) => {
   const [showMasks, setShowMasks] = useState(true);
+  const [showBoxes, setShowBoxes] = useState(true);
 
+  const canonicalStage1 = normalizeToCanonicalIssueClass(suggestedRawLabel || predictedCategory);
   const hasSuggestion = Boolean(predictedCategory && predictedCategory !== 'other');
   const isConfirmedMatch = Boolean(hasSuggestion && confirmedCategory === predictedCategory);
 
@@ -244,7 +247,7 @@ export const AIDetectionCard: React.FC<AIDetectionCardProps> = ({
               )}
 
               {/* Bounding Box Overlay */}
-              {boxes.map((b, idx) => (
+              {showBoxes && boxes.map((b, idx) => (
                 <div
                   key={idx}
                   style={{
@@ -279,20 +282,36 @@ export const AIDetectionCard: React.FC<AIDetectionCardProps> = ({
               ))}
             </div>
 
-            {segmentationMasks.length > 0 && (
-              <div className="form-check form-switch mt-2">
-                <input
-                  id="toggle-seg-mask"
-                  type="checkbox"
-                  className="form-check-input"
-                  checked={showMasks}
-                  onChange={(e) => setShowMasks(e.target.checked)}
-                />
-                <label htmlFor="toggle-seg-mask" className="form-check-label small text-secondary">
-                  Show segmentation mask overlay ({segmentationMasks.length})
-                </label>
-              </div>
-            )}
+            <div className="d-flex flex-wrap gap-3 justify-content-center mt-2">
+              {boxes.length > 0 && (
+                <div className="form-check form-switch">
+                  <input
+                    id="toggle-bbox-overlay"
+                    type="checkbox"
+                    className="form-check-input"
+                    checked={showBoxes}
+                    onChange={(e) => setShowBoxes(e.target.checked)}
+                  />
+                  <label htmlFor="toggle-bbox-overlay" className="form-check-label small text-secondary">
+                    Detections ({boxes.length})
+                  </label>
+                </div>
+              )}
+              {segmentationMasks.length > 0 && (
+                <div className="form-check form-switch">
+                  <input
+                    id="toggle-seg-mask"
+                    type="checkbox"
+                    className="form-check-input"
+                    checked={showMasks}
+                    onChange={(e) => setShowMasks(e.target.checked)}
+                  />
+                  <label htmlFor="toggle-seg-mask" className="form-check-label small text-secondary">
+                    Masks ({segmentationMasks.length})
+                  </label>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -315,7 +334,7 @@ export const AIDetectionCard: React.FC<AIDetectionCardProps> = ({
                 </div>
                 {suggestedRawLabel && suggestedRawLabel !== 'unknown' && (
                   <div className="font-monospace text-info" style={{ fontSize: '0.68rem' }}>
-                    raw: {suggestedRawLabel}
+                    {canonicalStage1 ? `${canonicalStage1} (${suggestedRawLabel})` : `raw: ${suggestedRawLabel}`}
                   </div>
                 )}
               </div>

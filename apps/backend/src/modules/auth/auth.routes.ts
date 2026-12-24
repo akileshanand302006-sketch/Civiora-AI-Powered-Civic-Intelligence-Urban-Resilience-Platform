@@ -24,6 +24,7 @@ import { z } from 'zod';
 const router = Router();
 
 // Public routes (rate-limited)
+router.get('/csrf-token', authController.getCsrfToken);
 router.get(
   '/role-availability',
   authRateLimiter,

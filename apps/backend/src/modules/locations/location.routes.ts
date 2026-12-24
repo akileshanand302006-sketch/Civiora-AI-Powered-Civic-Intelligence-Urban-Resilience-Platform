@@ -23,7 +23,9 @@ import {
   reverseGeocodeServer,
   reportLocationConfirmation,
   updateWorkerLocationSession,
+  updateWorkerTrackingState,
   stopWorkerLocationSession,
+  getLiveWorkerLocations,
 } from './location.controller.js';
 
 const router = Router();
@@ -45,6 +47,12 @@ router.get('/saved', getSavedLocations);
 router.post('/saved', addSavedLocation);
 router.post('/report-confirmation', reportLocationConfirmation);
 router.post('/work-session', requireRole('field_worker'), updateWorkerLocationSession);
+router.patch('/work-session/state', requireRole('field_worker'), updateWorkerTrackingState);
 router.delete('/work-session', requireRole('field_worker'), stopWorkerLocationSession);
+router.get(
+  '/workers/live',
+  requireRole('manager', 'officer', 'emergency_operator', 'tenant_admin', 'system_admin'),
+  getLiveWorkerLocations,
+);
 
 export default router;

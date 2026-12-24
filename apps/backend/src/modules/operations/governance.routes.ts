@@ -31,6 +31,7 @@ import { SecurityEvent } from '../security/securityEvent.model.js';
 import { AIPredictionMetadata } from '../ai/aiPredictionMetadata.model.js';
 import { storeEvidenceImageSecurely, resolvePrivateEvidenceFile } from '../ai/imageStorage.service.js';
 import { recordAuditLog } from '../security/audit.service.js';
+import { createSignedResourceToken, verifySignedResourceToken } from '../../utils/encryption.service.js';
 import { dispatchRoleNotifications } from '../notifications/notificationDispatcher.service.js';
 import { BadRequestError, ForbiddenError, NotFoundError, UnprocessableError } from '../../utils/errors.js';
 
@@ -496,11 +497,46 @@ evidenceRouter.post('/upload', upload.single('image'), async (req: Request, res:
   }
 });
 
+evidenceRouter.get('/:id/signed-url', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const actor = req.user!;
+    const ev = await Evidence.findById(req.params.id);
+    if (!ev) throw new NotFoundError('Evidence');
+    if (actor.role !== 'system_admin' && String(ev.organizationId) !== String(actor.org)) {
+      throw new ForbiddenError('Cross-tenant evidence access denied');
+    }
+    if (actor.role === 'citizen') {
+      const incident = await Incident.findById(ev.incidentId).select('reportedBy').lean();
+      if (incident && String(incident.reportedBy) !== String(actor.sub)) {
+        throw new ForbiddenError('Citizens may only access evidence for their own reports');
+      }
+    }
+    const sig = createSignedResourceToken({
+      resourceId: ev._id.toString(),
+      userId: actor.sub,
+      ttlSeconds: 60,
+    });
+    res.json({
+      success: true,
+      data: {
+        url: `/api/v1/evidence/${ev._id.toString()}?sig=${encodeURIComponent(sig)}`,
+        expiresInSeconds: 60,
+      },
+      requestId: req.requestId,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 evidenceRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const actor = req.user!;
     const ev = await Evidence.findById(req.params.id);
     if (!ev) throw new NotFoundError('Evidence');
+    if (req.query.sig && !verifySignedResourceToken(String(req.query.sig), ev._id.toString(), actor.sub)) {
+      throw new ForbiddenError('Signed evidence URL is invalid or expired');
+    }
     if (actor.role !== 'system_admin' && String(ev.organizationId) !== String(actor.org)) {
       throw new ForbiddenError('Cross-tenant evidence access denied');
     }

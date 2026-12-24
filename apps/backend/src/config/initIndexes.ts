@@ -17,6 +17,10 @@ import { IncidentEvent } from '../modules/incidents/incidentEvent.model.js';
 import { LocationModel } from '../modules/locations/location.model.js';
 import { Zone } from '../modules/locations/zone.model.js';
 import { InfrastructureAsset } from '../modules/locations/infrastructure.model.js';
+import { AssetInspection, AssetMaintenanceHistory } from '../modules/locations/assetPassport.model.js';
+import { WorkerLocation } from '../modules/locations/workerLocation.model.js';
+import { HotspotSnapshot } from '../modules/locations/hotspotSnapshot.model.js';
+import { ResilienceSnapshot } from '../modules/analytics/resilienceSnapshot.model.js';
 import { Assignment } from '../modules/operations/assignment.model.js';
 import { SLAPolicy } from '../modules/operations/sla.model.js';
 import { WorkerAvailability } from '../modules/operations/workerAvailability.model.js';
@@ -30,6 +34,7 @@ import { ContactInquiry } from '../modules/contact/contact.model.js';
 import { AIPrediction } from '../modules/ai/aiPrediction.model.js';
 import { AIInference } from '../modules/ai/aiInference.model.js';
 import { AIPredictionMetadata } from '../modules/ai/aiPredictionMetadata.model.js';
+import { AIAnalysisJob } from '../modules/ai/aiAnalysisJob.model.js';
 import { AIFeedbackSample } from '../modules/ai/aiFeedbackSample.model.js';
 import { AnalyticsSnapshot } from '../modules/ai/analyticsSnapshot.model.js';
 import { Notification } from '../modules/notifications/notification.model.js';
@@ -38,6 +43,10 @@ import { AuditLog } from '../modules/security/auditLog.model.js';
 import { SecurityEvent } from '../modules/security/securityEvent.model.js';
 import { IdempotencyKey } from '../modules/common/idempotency.model.js';
 import { SyncRecord } from '../modules/common/syncRecord.model.js';
+import { AgentConversation } from '../modules/intelligence/models/agentConversation.model.js';
+import { AgentApproval } from '../modules/intelligence/models/agentApproval.model.js';
+import { AgentMemory } from '../modules/intelligence/models/agentMemory.model.js';
+import { AgentCheckpoint } from '../modules/intelligence/models/agentCheckpoint.model.js';
 
 export const ALL_MODELS = [
   User,
@@ -53,6 +62,11 @@ export const ALL_MODELS = [
   LocationModel,
   Zone,
   InfrastructureAsset,
+  AssetInspection,
+  AssetMaintenanceHistory,
+  WorkerLocation,
+  HotspotSnapshot,
+  ResilienceSnapshot,
   Assignment,
   SLAPolicy,
   WorkerAvailability,
@@ -66,6 +80,7 @@ export const ALL_MODELS = [
   AIPrediction,
   AIInference,
   AIPredictionMetadata,
+  AIAnalysisJob,
   AIFeedbackSample,
   AnalyticsSnapshot,
   Notification,
@@ -74,6 +89,10 @@ export const ALL_MODELS = [
   SecurityEvent,
   IdempotencyKey,
   SyncRecord,
+  AgentConversation,
+  AgentApproval,
+  AgentMemory,
+  AgentCheckpoint,
 ];
 
 export async function initializeDatabaseIndexes(): Promise<void> {

@@ -76,6 +76,12 @@ import { ModeratorDashboard } from './dashboards/ModeratorDashboard';
 import { SecurityAuditorDashboard } from './dashboards/SecurityAuditorDashboard';
 import { GlassNotificationCapsule } from './design-system/components/GlassNotificationCapsule';
 import { useToastStore } from './stores/toastStore';
+import { useAuthStore } from './stores/authStore';
+
+const IdentityBoundRoutes: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const userId = useAuthStore((s) => s.user?.id || 'guest');
+  return <React.Fragment key={userId}>{children}</React.Fragment>;
+};
 
 export const App: React.FC = () => {
   const { toasts, removeToast } = useToastStore();
@@ -85,6 +91,7 @@ export const App: React.FC = () => {
       <AuthProvider>
         <PermissionProvider>
           <LocationProvider>
+            <IdentityBoundRoutes>
             <Routes>
               <Route element={<PublicLayout />}>
                 {/* Public Routes */}
@@ -243,6 +250,7 @@ export const App: React.FC = () => {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>
             </Routes>
+            </IdentityBoundRoutes>
             <GlassNotificationCapsule notifications={toasts} onDismiss={removeToast} />
           </LocationProvider>
         </PermissionProvider>

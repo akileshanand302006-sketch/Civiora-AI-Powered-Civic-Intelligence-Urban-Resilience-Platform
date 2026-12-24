@@ -92,6 +92,9 @@ const argon2Options: argon2.Options = {
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 30 * 60 * 1000; // 30 minutes
+// Valid Argon2id digest used to equalize timing when login email does not exist
+const DUMMY_ARGON2_HASH =
+  '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQxMjM0NTY3OA$R8N7kG4x4vY8rQ9J0wW6tL5mX2zP1vC9bN4kM8jQ7hE';
 
 export interface RoleQuotaStatus {
   role: Role;
@@ -411,6 +414,7 @@ export async function login(input: LoginInput, device: DeviceInfo): Promise<Auth
   }
 
   if (!user || !user.isActive || (user.accountStatus && user.accountStatus !== 'active')) {
+    await argon2.verify(DUMMY_ARGON2_HASH, input.password).catch(() => false);
     void recordSecurityEvent({
       organizationId: user?.organizationId,
       type: 'failed_login',

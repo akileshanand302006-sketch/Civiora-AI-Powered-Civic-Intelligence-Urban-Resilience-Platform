@@ -43,13 +43,20 @@ const envSchema = z.object({
   // Redis
   REDIS_URL: z.string().default('redis://localhost:6379'),
 
-  // JWT
+  // JWT & Key Rotation
   JWT_ACCESS_SECRET: z.string().min(32).default('civiora-dev-access-secret-minimum-32-characters-secure'),
+  JWT_ACCESS_PREVIOUS_SECRET: z.string().default(''),
   JWT_ACCESS_EXPIRY: z.string().default('15m'),
   JWT_REFRESH_SECRET: z.string().min(32).default('civiora-dev-refresh-secret-minimum-32-characters-secure'),
   JWT_REFRESH_EXPIRY: z.string().default('7d'),
   JWT_MFA_SECRET: z.string().min(32).default('civiora-dev-mfa-secret-minimum-32-characters-secure'),
   JWT_MFA_EXPIRY: z.string().default('5m'),
+
+  // Application-Layer Field Encryption (AES-256-GCM) & Signed Evidence URLs
+  FIELD_ENCRYPTION_KEY: z.string().default(''),
+  FIELD_ENCRYPTION_PREVIOUS_KEYS: z.string().default(''),
+  EVIDENCE_SIGNING_SECRET: z.string().default('civiora-dev-evidence-signing-secret-32chars'),
+  SENTRY_DSN: z.string().default(''),
 
   // Argon2
   ARGON2_MEMORY_COST: z.coerce.number().default(65536),

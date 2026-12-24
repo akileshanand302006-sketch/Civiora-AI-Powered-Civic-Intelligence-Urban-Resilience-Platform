@@ -219,6 +219,121 @@ export class AIController {
       });
     }
   }
+
+  async createDetectionJob(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.file) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'MISSING_FILE', message: 'Image file is required to create a detection job.' },
+        });
+        return;
+      }
+      const { reportId, incidentId, organizationId } = req.body || {};
+      const includeSeg = req.body?.include_segmentation === 'true' || req.query?.include_segmentation === 'true';
+      const result = await aiService.createDetectionJob({
+        buffer: req.file.buffer,
+        filename: req.file.originalname,
+        mimeType: req.file.mimetype,
+        organizationId: req.user?.org || organizationId,
+        submittedBy: req.user?.sub,
+        reportId: reportId || incidentId,
+        includeSegmentation: includeSeg,
+      });
+
+      res.status(201).json({
+        success: true,
+        aiAvailable: result.analysis.aiAvailable ?? false,
+        data: {
+          jobId: result.job?.id || result.analysis.data?.predictionId || null,
+          job: result.job,
+          analysis: result.analysis.data,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async getAnalysisJob(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const job = await aiService.getAnalysisJob({
+        jobId: String(req.params.jobId || ''),
+        organizationId: req.user?.org,
+        role: req.user?.role,
+      });
+      res.status(200).json({ success: true, data: job });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async createVerificationJob(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const files = req.files as { beforeFile?: Express.Multer.File[]; afterFile?: Express.Multer.File[] } | undefined;
+      const beforeBuffer = files?.beforeFile?.[0]?.buffer;
+      const afterBuffer = files?.afterFile?.[0]?.buffer || req.file?.buffer;
+      const { reportId, incidentId, assignmentId, expectedCategory } = req.body || {};
+
+      const result = await aiService.verifyResolutionEvidence({
+        organizationId: req.user?.org,
+        requestedBy: req.user?.sub,
+        reportId: reportId || incidentId,
+        assignmentId,
+        expectedCategory,
+        beforeBuffer,
+        afterBuffer,
+      });
+
+      res.status(201).json({
+        success: true,
+        data: {
+          jobId: result.job?.id || null,
+          job: result.job,
+          verification: result.verification,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async confirmReportDetection(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const reportId = String(req.params.id || req.params.reportId || '');
+      const { predictionId, confirmedCategory, notes } = req.body || {};
+      const resolvedCategory = confirmedCategory || req.body?.category;
+      if (!resolvedCategory) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'confirmedCategory is required' },
+        });
+        return;
+      }
+
+      const roleSource =
+        req.user?.role === 'tenant_admin' || req.user?.role === 'system_admin'
+          ? 'admin'
+          : req.user?.role === 'officer' || req.user?.role === 'manager'
+          ? 'officer'
+          : req.user?.role === 'moderator'
+          ? 'moderator'
+          : 'citizen';
+
+      const result = await aiService.submitCategoryFeedback({
+        predictionId,
+        reportId,
+        organizationId: req.user?.org,
+        actorId: req.user?.sub,
+        confirmedCategory: resolvedCategory,
+        source: roleSource,
+        notes,
+      });
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 
 export const aiController = new AIController();

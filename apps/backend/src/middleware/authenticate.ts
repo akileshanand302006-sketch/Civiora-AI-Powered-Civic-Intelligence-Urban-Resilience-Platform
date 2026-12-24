@@ -4,9 +4,9 @@
 
 import { type Request, type Response, type NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
 import { cache } from '../config/redis.js';
 import { UnauthorizedError, ForbiddenError } from '../utils/errors.js';
+import { verifyAccessTokenStrict } from '../modules/auth/token.service.js';
 import { normalizeRole, resolveEffectivePermissions, type Permission, type Role } from '@civicpulse/shared';
 import { User } from '../modules/users/user.model.js';
 import { Session } from '../modules/auth/session.model.js';
@@ -69,7 +69,7 @@ export function authenticate(req: Request, _res: Response, next: NextFunction): 
       throw new UnauthorizedError('Missing or invalid authentication token');
     }
 
-    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as JwtPayload;
+    const decoded = verifyAccessTokenStrict(token);
     const canonicalRole = normalizeRole(decoded.role) || decoded.role;
     req.user = { ...decoded, role: canonicalRole };
     req.organizationId = decoded.org;
@@ -97,7 +97,7 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
   }
 
   try {
-    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as JwtPayload;
+    const decoded = verifyAccessTokenStrict(token);
     const canonicalRole = normalizeRole(decoded.role) || decoded.role;
     req.user = { ...decoded, role: canonicalRole };
     req.organizationId = decoded.org;

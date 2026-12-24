@@ -3,15 +3,18 @@
 # End-to-End Image Intelligence across all 5 Models
 # ============================================================
 
+import io
+from PIL import Image
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from typing import Optional
 from app.pipelines.unified_analysis import unified_pipeline
 from app.core.model_registry import model_registry
+from app.services.resolution_verifier import resolution_verifier
 
-router = APIRouter(prefix="/ai", tags=["Unified Analysis"])
+router = APIRouter(prefix="", tags=["Unified Analysis"])
 
 
-@router.get("/models")
+@router.get("/ai/models")
 async def get_models_metadata():
     """
     Returns live metadata, readiness, and storage statistics for all 5 model families.
@@ -22,7 +25,7 @@ async def get_models_metadata():
     }
 
 
-@router.post("/analyze-image")
+@router.post("/ai/analyze-image")
 async def analyze_image(
     file: UploadFile = File(...),
     include_ocr: bool = Form(True),
@@ -54,3 +57,33 @@ async def analyze_image(
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"AI pipeline analysis failed: {str(e)}")
+
+
+@router.post("/vision/verify-resolution")
+async def verify_resolution_evidence(
+    after_file: UploadFile = File(...),
+    before_file: Optional[UploadFile] = File(None),
+    expected_category: Optional[str] = Form(None),
+):
+    """
+    Advisory post-repair comparison comparing before and after completion images.
+    Returns LIKELY_RESOLVED | LIKELY_UNRESOLVED | INSUFFICIENT_EVIDENCE | MANUAL_REVIEW_REQUIRED.
+    """
+    try:
+        after_bytes = await after_file.read()
+        if not after_bytes:
+            return {
+                "success": True,
+                "data": resolution_verifier.verify(None, None, expected_category),
+            }
+        after_img = Image.open(io.BytesIO(after_bytes)).convert("RGB")
+        before_img = None
+        if before_file is not None:
+            before_bytes = await before_file.read()
+            if before_bytes:
+                before_img = Image.open(io.BytesIO(before_bytes)).convert("RGB")
+
+        result = resolution_verifier.verify(before_img, after_img, expected_category)
+        return {"success": True, "data": result}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Resolution verification failed: {str(e)}")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import os
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
@@ -36,6 +37,25 @@ def verify_internal_service_key(
         raise HTTPException(status_code=401, detail="Unauthorized AI service request.")
 
 
+async def _read_upload_bounded(uf: UploadFile, max_bytes: int = settings.MAX_UPLOAD_SIZE_BYTES) -> bytes:
+    """Stream upload in 1 MB chunks and abort cleanly with HTTP 413 if limit is exceeded."""
+    chunks: List[bytes] = []
+    total = 0
+    chunk_size = 1024 * 1024  # 1 MB
+    while True:
+        chunk = await uf.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Uploaded image exceeds maximum allowed limit ({max_bytes // (1024 * 1024)} MB).",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.get("/model/info", response_model=ModelInfoResponse)
 def get_model_info() -> ModelInfoResponse:
     """Return actual model readiness, trained status, weights metadata, classes, and thresholds."""
@@ -47,7 +67,7 @@ async def predict_image(
     file: UploadFile = File(...),
     include_segmentation: bool = Query(default=False),
 ) -> PredictResponse:
-    content = await file.read()
+    content = await _read_upload_bounded(file)
     try:
         validated = validate_and_preprocess_image(content, content_type=file.content_type)
     except ImageValidationError as exc:
@@ -84,9 +104,9 @@ async def predict_batch(
     failed = 0
 
     for uf in files:
-        fname = uf.filename or "unnamed.jpg"
+        fname = os.path.basename(uf.filename or "unnamed.jpg") or "unnamed.jpg"
         try:
-            content = await uf.read()
+            content = await _read_upload_bounded(uf)
             validated = validate_and_preprocess_image(content, content_type=uf.content_type)
             pred = inference_engine.predict(validated, include_segmentation=include_segmentation)
             results.append(BatchPredictItemResult(filename=fname, success=True, prediction=pred))

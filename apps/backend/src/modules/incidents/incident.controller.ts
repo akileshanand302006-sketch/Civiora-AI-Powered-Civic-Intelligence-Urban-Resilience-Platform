@@ -474,3 +474,135 @@ export async function getSla(req: Request, res: Response, next: NextFunction): P
     next(err);
   }
 }
+
+export async function checkDuplicates(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { Incident } = await import('./incident.model.js');
+    const { findDuplicateCandidates } = await import('./deduplication.service.js');
+
+    const reportId = req.params.id ? String(req.params.id) : undefined;
+    let orgId = req.user?.org || (req.body?.organizationId as string | undefined);
+    let coordinates = req.body?.coordinates as [number, number] | undefined;
+    let category = req.body?.category as string | undefined;
+    let title = req.body?.title as string | undefined;
+    let description = req.body?.description as string | undefined;
+    let infrastructureAssetId = req.body?.infrastructureAssetId as string | undefined;
+
+    if (reportId) {
+      const incident = await Incident.findById(reportId).lean();
+      if (!incident) {
+        res.status(404).json({ success: false, error: { message: 'Incident not found' } });
+        return;
+      }
+      orgId = String(incident.organizationId);
+      coordinates = coordinates || incident.location?.coordinates;
+      category = category || incident.category;
+      title = title || incident.title;
+      description = description || incident.description;
+      infrastructureAssetId = infrastructureAssetId || (incident.infrastructureAssetId ? String(incident.infrastructureAssetId) : undefined);
+    }
+
+    if (!orgId || !Array.isArray(coordinates) || coordinates.length !== 2 || !category) {
+      throw new BadRequestError('organizationId, coordinates [lng, lat], and category are required');
+    }
+
+    const result = await findDuplicateCandidates({
+      organizationId: orgId,
+      reportId,
+      coordinates,
+      category,
+      title,
+      description,
+      infrastructureAssetId,
+      radiusMeters: req.body?.radiusMeters ? Number(req.body.radiusMeters) : undefined,
+      windowDays: req.body?.windowDays ? Number(req.body.windowDays) : undefined,
+    });
+
+    if (reportId) {
+      await Incident.updateOne(
+        { _id: reportId },
+        {
+          $set: {
+            duplicateAnalysis: {
+              matchStatus: result.overallStatus,
+              topCandidateId: result.topCandidate ? result.topCandidate.candidateId : undefined,
+              topScore: result.topCandidate ? result.topCandidate.scores.composite : undefined,
+              checkedAt: new Date(),
+            },
+          },
+        }
+      );
+    }
+
+    res.json({ success: true, data: result, requestId: req.requestId });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getSimilarIncidents(req: Request, res: Response, next: NextFunction): Promise<void> {
+  return checkDuplicates(req, res, next);
+}
+
+export async function listClusters(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { listClustersForOrg } = await import('./deduplication.service.js');
+    const clusters = await listClustersForOrg(req.user!, req.query.limit ? Number(req.query.limit) : 50);
+    res.json({ success: true, data: clusters });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getClusterById(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { IncidentCluster } = await import('./cluster.model.js');
+    const { Types } = await import('mongoose');
+    const cid = String(req.params.clusterId || '');
+    if (!Types.ObjectId.isValid(cid)) throw new BadRequestError('Invalid clusterId');
+    const cluster = await IncidentCluster.findById(cid)
+      .populate('masterIncidentId', 'incidentNumber title category priority status location')
+      .populate('linkedIncidentIds', 'incidentNumber title category priority status location createdAt');
+    if (!cluster) {
+      res.status(404).json({ success: false, error: { message: 'Incident cluster not found' } });
+      return;
+    }
+    if (req.user!.role !== 'system_admin' && String(cluster.organizationId) !== String(req.user!.org)) {
+      res.status(403).json({ success: false, error: { message: 'Cross-tenant cluster access denied' } });
+      return;
+    }
+    res.json({ success: true, data: cluster });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function linkClusterReport(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { linkReportToCluster } = await import('./deduplication.service.js');
+    const cluster = await linkReportToCluster({
+      clusterIdOrMasterId: String(req.params.clusterId || ''),
+      reportId: String(req.body?.reportId || ''),
+      actor: req.user!,
+      reason: req.body?.reason,
+    });
+    res.json({ success: true, data: cluster });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function unlinkClusterReport(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { unlinkReportFromCluster } = await import('./deduplication.service.js');
+    const cluster = await unlinkReportFromCluster({
+      clusterId: String(req.params.clusterId || ''),
+      reportId: String(req.body?.reportId || ''),
+      actor: req.user!,
+      reason: req.body?.reason,
+    });
+    res.json({ success: true, data: cluster });
+  } catch (err) {
+    next(err);
+  }
+}

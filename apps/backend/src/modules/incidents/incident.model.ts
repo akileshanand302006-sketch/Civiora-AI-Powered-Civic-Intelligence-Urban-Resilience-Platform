@@ -124,6 +124,26 @@ export interface IIncident extends Document {
     details?: Record<string, unknown>;
   }>;
   tags: string[];
+  canonicalIssueClass?: string;
+  infrastructureAssetId?: Types.ObjectId;
+  duplicateAnalysis?: {
+    matchStatus: 'POSSIBLE_DUPLICATE' | 'LIKELY_DUPLICATE' | 'RELATED_INCIDENT' | 'NO_MATCH';
+    topCandidateId?: Types.ObjectId;
+    topScore?: number;
+    checkedAt?: Date;
+    resolvedByAction?: 'new' | 'linked' | 'unlinked';
+  };
+  aiVerification?: {
+    verificationStatus:
+      | 'LIKELY_RESOLVED'
+      | 'LIKELY_UNRESOLVED'
+      | 'INSUFFICIENT_EVIDENCE'
+      | 'MANUAL_REVIEW_REQUIRED';
+    confidence?: number;
+    explanation?: string;
+    jobId?: Types.ObjectId;
+    checkedAt?: Date;
+  };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -307,6 +327,37 @@ const incidentSchema = new Schema<IIncident>(
       },
     ],
     tags: [{ type: String, trim: true }],
+    canonicalIssueClass: { type: String, trim: true, index: true },
+    infrastructureAssetId: {
+      type: Schema.Types.ObjectId,
+      ref: 'InfrastructureAsset',
+      index: true,
+    },
+    duplicateAnalysis: {
+      matchStatus: {
+        type: String,
+        enum: ['POSSIBLE_DUPLICATE', 'LIKELY_DUPLICATE', 'RELATED_INCIDENT', 'NO_MATCH'],
+      },
+      topCandidateId: { type: Schema.Types.ObjectId, ref: 'Incident' },
+      topScore: { type: Number },
+      checkedAt: { type: Date },
+      resolvedByAction: { type: String, enum: ['new', 'linked', 'unlinked'] },
+    },
+    aiVerification: {
+      verificationStatus: {
+        type: String,
+        enum: [
+          'LIKELY_RESOLVED',
+          'LIKELY_UNRESOLVED',
+          'INSUFFICIENT_EVIDENCE',
+          'MANUAL_REVIEW_REQUIRED',
+        ],
+      },
+      confidence: { type: Number },
+      explanation: { type: String },
+      jobId: { type: Schema.Types.ObjectId, ref: 'AIAnalysisJob' },
+      checkedAt: { type: Date },
+    },
   },
   {
     timestamps: true,

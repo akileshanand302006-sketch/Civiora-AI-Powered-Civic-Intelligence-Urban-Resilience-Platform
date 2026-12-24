@@ -25,7 +25,13 @@ function signToken(role: string, orgId: string, subId: string) {
       sessionId: new Types.ObjectId().toString(),
     },
     env.JWT_ACCESS_SECRET,
-    { expiresIn: '10m' },
+    {
+      algorithm: 'HS256',
+      issuer: 'civicpulse',
+      audience: 'civicpulse-api',
+      jwtid: new Types.ObjectId().toString(),
+      expiresIn: '10m',
+    },
   );
 }
 

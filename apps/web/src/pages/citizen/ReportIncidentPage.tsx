@@ -94,6 +94,28 @@ export const ReportIncidentPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [createdIncident, setCreatedIncident] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [duplicateSummary, setDuplicateSummary] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated || !hasExplicitLocationSelection || step !== 'details') {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void api
+        .post('/incidents/check-duplicates', {
+          coordinates,
+          category: effectiveCategory,
+          title,
+          description,
+          radiusMeters: 250,
+        })
+        .then((res) => {
+          if (res.data?.data) setDuplicateSummary(res.data.data);
+        })
+        .catch(() => {});
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated, hasExplicitLocationSelection, step, coordinates, effectiveCategory, title, description]);
 
   const handleImageFile = async (file: File) => {
     // 1. Mandatory Clear of Stale AI State on new image selection
@@ -1318,6 +1340,32 @@ export const ReportIncidentPage: React.FC = () => {
                           <strong>Verify pin site:</strong> Marker matches physical hazard ({coordinates[1].toFixed(5)}, {coordinates[0].toFixed(5)}).
                         </span>
                       </label>
+
+                      {duplicateSummary?.topCandidate && duplicateSummary.overallStatus !== 'NO_MATCH' && (
+                        <div
+                          className="mb-3 p-3 rounded-3 small"
+                          style={{
+                            background: 'rgba(255, 181, 71, 0.12)',
+                            border: '1px solid rgba(255, 181, 71, 0.4)',
+                          }}
+                        >
+                          <div className="d-flex justify-content-between align-items-center mb-1">
+                            <span className="fw-bold text-warning">
+                              <i className="bi bi-layers-half me-1" /> Nearby Similar Incident ({duplicateSummary.overallStatus.replace(/_/g, ' ')})
+                            </span>
+                            <span className="badge bg-warning text-dark">
+                              {duplicateSummary.topCandidate.distanceMeters}m away
+                            </span>
+                          </div>
+                          <div className="text-white fw-semibold">
+                            {duplicateSummary.topCandidate.incidentNumber}: {duplicateSummary.topCandidate.title}
+                          </div>
+                          <div className="text-secondary mt-1" style={{ fontSize: '0.74rem' }}>
+                            Status: {duplicateSummary.topCandidate.status} · Score:{' '}
+                            {Math.round((duplicateSummary.topCandidate.scores?.composite || 0) * 100)}%. You may still submit a new report if this is a distinct hazard.
+                          </div>
+                        </div>
+                      )}
 
                       <div className="d-flex flex-column gap-2 pt-2 border-top border-secondary border-opacity-25">
                         <GlassButton
